@@ -433,7 +433,14 @@ export class ToolStack<
         toolop.modal_ctx = ctx as ModalContextCls;
 
         this.modal_running = true;
-        const clear = () => (this.modal_running = false);
+        const clear = () => {
+          this.modal_running = false;
+          // the size was cached while the op was still small; measure it again
+          toolop.__memsize = undefined;
+        };
+
+        // kept here, since a later push replaces _undo_branch
+        const branch = this._undo_branch;
 
         toolop._on_cancel = (tool: this[0]) => {
           if (tool.undoflag & UndoFlags.NO_UNDO) {
@@ -444,6 +451,11 @@ export class ToolStack<
             await asyncCheck(this[this.cur].undo(ctx as ContextCls));
             this.pop_i(this.cur);
             this.cur--;
+            this.length = this.cur + 1;
+
+            for (const item of branch ?? []) {
+              this.push(item as this[0]);
+            }
           });
         };
 
