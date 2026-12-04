@@ -4,6 +4,7 @@ import * as util from "../util/util";
 //import * as ui_base from './ui_base.js';
 import { Vector2, Vector3, Vector4, Matrix4 } from "../util/vectormath";
 import type { StructReader } from "../util/nstructjs";
+import { CreateSnapshot } from "../controller/pathwatch";
 
 export { getCurve } from "./curve1d_base";
 export { SplineTemplates, SplineTemplateIcons } from "./curve1d_bspline";
@@ -281,6 +282,11 @@ export class Curve1D {
     }
 
     throw new Error("unknown curve type " + type);
+  }
+
+  /** The curve as JSON text, so a path watcher notices an edit made to it in place. */
+  [CreateSnapshot](): string {
+    return JSON.stringify(this.toJSON());
   }
 
   toJSON(): Record<string, unknown> {
