@@ -2,6 +2,7 @@ import * as util from "./util";
 import cconst from "../config/config";
 import { Vector2 } from "./vectormath";
 import { ContextLike } from "../controller";
+import { reportIfRefused } from "../toolsys/refusal";
 
 declare global {
   // @ts-ignore XXX
@@ -930,7 +931,9 @@ export class HotKey {
       // skip: an unbound hotkey is a no-op, not an unhandled rejection.
       const action = this.action;
       Promise.resolve(ctx.api.execTool(ctx, action)).catch((error) => {
-        console.warn(`hotkey: could not run "${action}"`, error);
+        if (!reportIfRefused(error, ctx)) {
+          console.warn(`hotkey: could not run "${action}"`, error);
+        }
       });
     } else {
       this.action(ctx);

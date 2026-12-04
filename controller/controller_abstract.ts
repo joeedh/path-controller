@@ -16,15 +16,16 @@ import { Parser, splitToolPath } from "../toolsys/toolpath_parser";
 import type { ParseToolPathResult } from "../toolsys/toolpath_parser";
 import type { ToolRegistry } from "../toolsys/toolregistry";
 import { notifyPathChange } from "./pathwatch";
+import { reportRefusal } from "../toolsys/refusal";
 import type { DataAPI, DataStruct } from "./controller";
 import type { Screen } from "../../screen/FrameManager";
 
 export type ToolOpAny = ToolOp<any, any, any, any> | ToolOp;
 
 /** A refused tool is an expected outcome of an unexpected route, so it reports as a sentence. */
-function reportToolError(error: unknown): void {
+function reportToolError(error: unknown, ctx?: unknown): void {
   if (ToolRefusedError.is(error)) {
-    console.warn(`could not run "${error.toolpath ?? "tool"}": ${error.reason}`);
+    reportRefusal(error, ctx);
     return;
   }
 
@@ -329,11 +330,11 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
             .catch(reject);
         } else {
           // The caller already has the instance, so nothing else can receive this rejection
-          ctx.toolstack.execTool(ctx, tool, event).catch(reportToolError);
+          ctx.toolstack.execTool(ctx, tool, event).catch((error) => reportToolError(error, ctx));
         }
       } catch (error) {
         //for some reason chrome is suppressing errors
-        reportToolError(error);
+        reportToolError(error, ctx);
         reject(error);
         throw error;
       }
