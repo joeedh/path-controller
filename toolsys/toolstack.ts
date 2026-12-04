@@ -435,7 +435,7 @@ export class ToolStack<
         this.modal_running = true;
         const clear = () => {
           this.modal_running = false;
-          // the size was cached while the op was still small; measure it again
+          // the size was cached while the op was still small; the next ask measures it
           toolop.__memsize = undefined;
         };
 
@@ -448,6 +448,12 @@ export class ToolStack<
           }
           // queued rather than awaited; modalEnd does not wait on this
           void this.protect("modalCancel", async () => {
+            // something pushed since then sits on top; undoing it would undo the wrong op
+            if (this[this.cur] !== tool) {
+              console.warn("modal cancel: the op is no longer at the head of the stack", tool);
+              return;
+            }
+
             await asyncCheck(this[this.cur].undo(ctx as ContextCls));
             this.pop_i(this.cur);
             this.cur--;
