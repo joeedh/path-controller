@@ -668,8 +668,8 @@ export class ToolOp<
    * API, so a class registered only into another one answers `false` here — which is the
    * answer `setDataPathToolOp` wants, since it re-registers into the default.
    */
-  static isRegistered(cls: IToolOpConstructor): boolean {
-    return defaultRegistry.isRegistered(cls);
+  static isRegistered(cls: unknown): boolean {
+    return defaultRegistry.isRegistered(cls as IToolOpConstructor);
   }
 
   static unregister(cls: any): void {
