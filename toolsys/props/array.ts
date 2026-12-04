@@ -84,6 +84,11 @@ toolprop.FloatArrayProperty {
     this.value.length = 0;
     return this;
   }
+
+  copyTo(b: this): void {
+    super.copyTo(b);
+    b.value = this.value.slice();
+  }
 }
 
 export class ArrayBufferProperty extends ToolProperty<ArrayBuffer, PropTypes["ARRAY_BUFFER"]> {
