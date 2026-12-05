@@ -1791,6 +1791,12 @@ An example of a more complicated expression might be:
       }
     }
 
+    // then the screen's own keys, which a key press also reaches after the areas'
+    const ret = searchKeymap(screen.keymap);
+    if (ret) {
+      return ret;
+    }
+
     return (this as any).keymap ? searchKeymap((this as any).keymap) : undefined;
   }
 
