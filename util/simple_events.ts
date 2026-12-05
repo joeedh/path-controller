@@ -1007,27 +1007,23 @@ export class KeyMap<
     }
     if (e.metaKey) {
       mods.add("meta");
-      mods.add("command");
     }
 
     for (const hk of this) {
-      let ok = e.keyCode === hk.key;
-      if (!ok) continue;
+      if (e.keyCode !== hk.key) continue;
 
-      let count = 0;
-      for (let m of hk.mods) {
-        m = m.toLowerCase().trim() as KeyModifiers;
-
-        if (!mods.has(m)) {
-          ok = false;
-          break;
-        }
-
-        count++;
+      // "command" is an older name for meta, and a binding may repeat a modifier
+      const wanted = new Set<string>();
+      for (const mod of hk.mods) {
+        const name = mod.toLowerCase().trim();
+        wanted.add(name === "command" ? "meta" : name);
       }
 
-      if (count !== mods.size) {
-        ok = false;
+      let ok = wanted.size === mods.size;
+      for (const name of wanted) {
+        if (!mods.has(name)) {
+          ok = false;
+        }
       }
 
       if (ok) {
