@@ -39,6 +39,7 @@
  </pre>
  */
 import * as toolprop from "../toolsys/toolprop";
+import { parsePathOverrides } from "./path_overrides";
 import * as parseutil from "../util/parseutil";
 import { print_stack } from "../util/util";
 import { ToolOp, ToolDef } from "../toolsys/toolop";
@@ -1659,37 +1660,9 @@ An example of a more complicated expression might be:
     };
   }
 
+  /** Splits a toolpath's `|Label` and `::Hotkey` suffixes off it. */
   _parsePathOverrides(path: string) {
-    const parts = ["", undefined, undefined];
-
-    const TOOLPATH = 0;
-    const NAME = 1;
-    const HOTKEY = 2;
-    let part = TOOLPATH;
-
-    for (let i = 0; i < path.length; i++) {
-      const c = path[i];
-      const n = i < path.length - 1 ? path[i + 1] : "";
-
-      if (c === "|") {
-        part = NAME;
-        parts[NAME] = "";
-        continue;
-      } else if (c === ":" && n === ":") {
-        part = HOTKEY;
-        parts[HOTKEY] = "";
-        i++;
-        continue;
-      }
-
-      parts[part] += c;
-    }
-
-    return {
-      path  : parts[TOOLPATH]!.trim(),
-      uiname: parts[NAME] ? parts[NAME].trim() : undefined,
-      hotkey: parts[HOTKEY] ? parts[HOTKEY].trim() : undefined,
-    };
+    return parsePathOverrides(path);
   }
 
   /** Get tooldef for path, applying any modifications, e.g.:
