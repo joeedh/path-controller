@@ -3,6 +3,8 @@ import cconst from "../config/config";
 import { Vector2 } from "./vectormath";
 import { ContextLike } from "../controller";
 import { reportIfRefused } from "../toolsys/refusal";
+import { logRefusal } from "../toolsys/refusal_default";
+import type { ToolRefusedError } from "../toolsys/toolop";
 
 declare global {
   // @ts-ignore XXX
@@ -910,6 +912,11 @@ export class HotKey {
   mods: KeyModifiers[];
   key: number;
   uiname: string | undefined;
+  /**
+   * When true, a refusal of this key's tool only logs a warning to the console, and is not
+   * handed to the refusal reporter. For a key that is often pressed with nothing to act on.
+   */
+  ignoreRefusal = false;
 
   /**action can be a callback or a toolpath string*/
   constructor(
@@ -931,6 +938,10 @@ export class HotKey {
       // skip: an unbound hotkey is a no-op, not an unhandled rejection.
       const action = this.action;
       Promise.resolve(ctx.api.execTool(ctx, action)).catch((error) => {
+        if (this.ignoreRefusal && error instanceof Error && error.name === "ToolRefusedError") {
+          logRefusal(error as ToolRefusedError);
+          return;
+        }
         if (!reportIfRefused(error, ctx)) {
           console.warn(`hotkey: could not run "${action}"`, error);
         }
