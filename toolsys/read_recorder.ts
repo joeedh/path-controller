@@ -18,11 +18,16 @@ import { toolopRefusal } from "./toolop";
 export interface ReadRecord<T> {
   readonly result: T;
   /**
-   * Each read once, as a path from the root: `doc.layers.length`, `doc.layers[n].locked`, with
+   * Each read once, in the order first made, as a path from the root: `doc.layers.length`, `doc.layers[n].locked`, with
    * every element index written `[n]`. `path:kind` is an `instanceof` test of the object at
    * `path`. A read on the root itself is its key alone.
    */
   readonly reads: string[];
+  /**
+   * For each getter read, the reads made while it ran, the reads of getters it read included.
+   * A getter read twice lists what both runs read.
+   */
+  readonly getters: Record<string, string[]>;
 }
 
 // built-ins whose methods throw when called on a proxy, since they read internal slots
@@ -34,6 +39,17 @@ function slotted(obj: object): boolean {
 
 const INDEX = /^\d+$/;
 
+/** Whether `key` is an accessor property of `obj` or of its prototype chain. */
+function isGetter(obj: object, key: string): boolean {
+  for (let level: object | null = obj; level; level = Object.getPrototypeOf(level)) {
+    const desc = Object.getOwnPropertyDescriptor(level, key);
+    if (desc) {
+      return desc.get !== undefined;
+    }
+  }
+  return false;
+}
+
 /**
  * Records reads across several runs in one state of an app. An object keeps the path it was
  * first reached at for the recorder's whole life, so two runs that reach one object by
@@ -44,6 +60,9 @@ export class ReadRecorder {
   private readonly proxies = new WeakMap<object, object>();
   private readonly targets = new WeakMap<object, object>();
   private reads: Set<string> | undefined;
+  private getters = new Map<string, Set<string>>();
+  // one per getter running, innermost last; each read is added to all of them
+  private frames: Set<string>[] = [];
 
   /** `ignore` drops the reads made on an object, though reads through it still record. */
   constructor(private readonly ignore: (obj: object) => boolean = () => false) {}
@@ -55,10 +74,15 @@ export class ReadRecorder {
     }
     const reads = new Set<string>();
     this.reads = reads;
+    this.getters = new Map();
+    this.frames = [];
     this.paths.set(root, this.paths.get(root) ?? "");
     try {
-      const result = await fn(this.wrap(root) as R);
-      return { result, reads: [...reads].sort() };
+      // awaited only when it is a promise, since an await reads `then` off the result
+      const out = fn(this.wrap(root) as R);
+      const result = (out instanceof Promise ? await out : out) as Awaited<T>;
+      const getters = Object.fromEntries([...this.getters].map(([name, set]) => [name, [...set]]));
+      return { result, reads: [...reads], getters };
     } finally {
       this.reads = undefined;
     }
@@ -72,10 +96,22 @@ export class ReadRecorder {
     return base === "" ? key : `${base}.${key}`;
   }
 
-  private note(target: object, name: string): void {
+  /** Adds a read to every getter that is running. */
+  private noteInside(target: object, name: string): void {
     if (this.reads && !this.ignore(target)) {
-      this.reads.add(name);
+      for (const frame of this.frames) {
+        frame.add(name);
+      }
     }
+  }
+
+  /** Records a read, returning whether it is the first of its name in this run. */
+  private note(target: object, name: string): boolean {
+    if (!this.reads || this.ignore(target) || this.reads.has(name)) {
+      return false;
+    }
+    this.reads.add(name);
+    return true;
   }
 
   private wrap(obj: object): object {
@@ -85,15 +121,38 @@ export class ReadRecorder {
     }
     const proxy = new Proxy(obj, {
       get: (target, key, receiver) => {
-        const value: unknown = Reflect.get(target, key, receiver);
-        if (typeof key === "symbol") {
-          return value;
+        // `then` is read by an await or a promise's resolution, not by the code itself
+        if (typeof key === "symbol" || key === "then") {
+          return Reflect.get(target, key, receiver);
+        }
+        // noted before a getter runs, so the reads it makes come after it and the last read of
+        // a run is the one that fetched a value
+        const name = this.name(target, key);
+        const fresh = this.note(target, name);
+        const inner = this.reads && isGetter(target, key) ? new Set<string>() : undefined;
+        let value: unknown;
+        if (inner) {
+          this.frames.push(inner);
+          try {
+            value = Reflect.get(target, key, receiver);
+          } finally {
+            this.frames.pop();
+          }
+        } else {
+          value = Reflect.get(target, key, receiver);
         }
         if (typeof value === "function") {
+          // a method is not a read of data; the reads its call makes are
+          if (fresh) {
+            this.reads?.delete(name);
+          }
           return slotted(target) ? value.bind(target) : value;
         }
-        const name = this.name(target, key);
-        this.note(target, name);
+        this.noteInside(target, name);
+        if (inner) {
+          const known = this.getters.get(name);
+          this.getters.set(name, known ? new Set([...known, ...inner]) : inner);
+        }
         if (value === null || typeof value !== "object") {
           return value;
         }
@@ -109,7 +168,9 @@ export class ReadRecorder {
         return slotted(raw) ? raw : this.wrap(raw);
       },
       getPrototypeOf: (target) => {
-        this.note(target, `${this.paths.get(target) ?? "?"}:kind`);
+        const name = `${this.paths.get(target) ?? "?"}:kind`;
+        this.note(target, name);
+        this.noteInside(target, name);
         return Reflect.getPrototypeOf(target);
       },
     });
@@ -126,6 +187,8 @@ export interface CanRunReads {
   /** False when the answer through the proxy differed, so the reads are not to be trusted. */
   readonly sameAnswer: boolean;
   readonly reads: string[];
+  /** The reads made inside each getter it read, as {@link ReadRecord.getters}. */
+  readonly getters: Record<string, string[]>;
 }
 
 /**
@@ -142,5 +205,10 @@ export async function canRunReads(
   const reasonOf = (refusal: { reason: string } | undefined) => refusal?.reason ?? "";
   const answer = reasonOf(await toolopRefusal(ctx, cls, toolop as never));
   const traced = await recorder.run(ctx, (proxied) => toolopRefusal(proxied, cls, toolop as never));
-  return { answer, sameAnswer: reasonOf(traced.result) === answer, reads: traced.reads };
+  return {
+    answer,
+    sameAnswer: reasonOf(traced.result) === answer,
+    reads     : traced.reads,
+    getters   : traced.getters,
+  };
 }
