@@ -64,6 +64,11 @@ export interface OpenTool {
   readonly since: number;
   readonly start: ToolEvent;
   readonly stage: ToolStage;
+  /**
+   * A modal tool that has finished starting and holds the input, or a macro whose open child
+   * does: it waits for the next input and runs nothing until one comes.
+   */
+  readonly awaitsInput: boolean;
 }
 
 /** Notification work the path watcher has queued. */
@@ -86,7 +91,14 @@ export interface SettleState {
   readonly canRun: number;
   /** Toolstack operations holding or waiting for a toolstack's lock. */
   readonly locks: number;
+  /** Modal event handlers that returned a promise which has not settled. */
+  readonly handlers: number;
   readonly paths: PathWork;
+  /**
+   * Whether nothing is running: `settled`, except that a tool waiting for input may stay open,
+   * provided no modal handler is still running.
+   */
+  readonly idle: boolean;
 }
 
 export type ToolListener = (event: ToolEvent) => void;
@@ -101,6 +113,7 @@ let nextId = 1;
 let events = 0;
 let canRunPending = 0;
 let locksHeld = 0;
+let handlersPending = 0;
 let pollTicks = 0;
 let route: ToolRoute | undefined;
 let routeCommand: string | undefined;
@@ -110,7 +123,7 @@ const CODE: ToolRoute = { kind: "code" };
 const listeners = new Set<ToolListener>();
 const open = new Map<
   number,
-  { start: ToolEvent; stage: ToolStage; order: number; since: number }
+  { start: ToolEvent; stage: ToolStage; order: number; since: number; input: boolean }
 >();
 let opIds = new WeakMap<object, number>();
 let spellings = new WeakMap<object, string>();
@@ -123,7 +136,7 @@ export function setActivityTracking(on: boolean): void {
   activityOn = on;
   generation++;
   open.clear();
-  canRunPending = locksHeld = pollTicks = 0;
+  canRunPending = locksHeld = handlersPending = pollTicks = 0;
   route = undefined;
   opIds = new WeakMap();
   spellings = new WeakMap();
@@ -148,7 +161,22 @@ export function openTools(): OpenTool[] {
     since,
     start,
     stage,
+    awaitsInput: awaitsInput(start.id),
   }));
+}
+
+// a macro waits for input through its open modal child, which holds the input itself
+function awaitsInput(id: number): boolean {
+  const entry = open.get(id);
+  if (entry === undefined || entry.stage !== "modal") {
+    return false;
+  }
+  if (entry.input) {
+    return true;
+  }
+  return [...open.values()].some(
+    (child) => child.start.parent === id && awaitsInput(child.start.id)
+  );
 }
 
 /** `canRun` answers still pending. */
@@ -176,7 +204,23 @@ export function settleState(): SettleState {
     !paths.flushScheduled &&
     paths.dirty.length === 0 &&
     paths.debounced.length === 0;
-  return { settled, tools, canRun: canRunPending, locks: locksHeld, paths };
+  const quiet =
+    canRunPending === 0 &&
+    locksHeld === 0 &&
+    handlersPending === 0 &&
+    !paths.flushScheduled &&
+    paths.dirty.length === 0 &&
+    paths.debounced.length === 0;
+  const idle = quiet && tools.every((tool) => tool.awaitsInput);
+  return {
+    settled,
+    tools,
+    canRun  : canRunPending,
+    locks   : locksHeld,
+    handlers: handlersPending,
+    paths,
+    idle,
+  };
 }
 
 /** Whether every tool has ended and no answer, lock, flush or debounce is pending. */
@@ -269,7 +313,7 @@ export function toolBegin(
   if (op) {
     opIds.set(op, id);
   }
-  open.set(id, { start, stage, order: events + 1, since: Date.now() });
+  open.set(id, { start, stage, order: events + 1, since: Date.now(), input: false });
   send(start);
   return id;
 }
@@ -283,6 +327,18 @@ export function toolStage(id: number, stage: ToolStage, op?: ToolOpAny): void {
       opIds.set(op, id);
       entry.start = { ...entry.start, toolpath: toolpathOf(op), modal: !!op.is_modal };
     }
+  }
+}
+
+/**
+ * Marks the open tool `op` as holding the input, from its `modalStart` taking the event capture
+ * to its `modalEnd`. Called only while tracking is on.
+ */
+export function toolHoldsInput(op: object, holds: boolean): void {
+  const id = opIds.get(op);
+  const entry = id === undefined ? undefined : open.get(id);
+  if (entry) {
+    entry.input = holds;
   }
 }
 
@@ -342,6 +398,21 @@ export function countCanRun<T>(answer: Promise<T>): Promise<T> {
       canRunPending--;
     }
   });
+}
+
+/** Counts what a modal event handler returned, if it is a promise, until it settles. */
+export function countHandler(result: unknown): void {
+  if (typeof (result as PromiseLike<unknown> | undefined)?.then !== "function") {
+    return;
+  }
+  const gen = generation;
+  handlersPending++;
+  const done = () => {
+    if (gen === generation) {
+      handlersPending--;
+    }
+  };
+  (result as PromiseLike<unknown>).then(done, done);
 }
 
 /** Counts a toolstack operation that holds or waits for the lock; returns its token. */

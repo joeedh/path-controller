@@ -5,7 +5,7 @@ import { ContextLike } from "../controller";
 import { reportIfRefused } from "../toolsys/refusal";
 import { logRefusal } from "../toolsys/refusal_default";
 import type { ToolRefusedError } from "../toolsys/toolop";
-import { activityOn, clearToolRoute, setToolRoute } from "../toolsys/activity";
+import { activityOn, clearToolRoute, countHandler, setToolRoute } from "../toolsys/activity";
 
 declare global {
   // @ts-ignore XXX
@@ -606,7 +606,12 @@ export function pushModalLight(
 
       handleAreaContext();
 
-      if (key !== undefined) (obj[key] as Function)(e);
+      if (key !== undefined) {
+        const result: unknown = (obj[key] as Function)(e);
+        if (activityOn) {
+          countHandler(result);
+        }
+      }
 
       if (autoStopPropagation) {
         e.preventDefault();
@@ -671,7 +676,10 @@ export function pushModalLight(
 
       ret.pointer![k] = function (e: Event): void {
         if (obj[k2] !== undefined) {
-          (obj[k2] as Function)(e);
+          const result: unknown = (obj[k2] as Function)(e);
+          if (activityOn) {
+            countHandler(result);
+          }
         }
 
         if (autoStopPropagation) {

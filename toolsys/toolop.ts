@@ -74,7 +74,7 @@ import { PropFlags, PropTypes, ToolProperty } from "./toolprop";
 import { ContextLike, ToolOpAny } from "../controller";
 import { StructableClass, StructReader } from "../util/nstructjs";
 import { defaultRegistry, defaultsFor } from "./toolregistry";
-import { activityOn, countCanRun } from "./activity";
+import { activityOn, countCanRun, toolHoldsInput } from "./activity";
 
 /** The default registry's class list, by identity — the array `register` pushes to. */
 export const ToolClasses: IToolOpConstructor[] = defaultRegistry.classes;
@@ -1012,6 +1012,9 @@ export class ToolOp<
       }
     });
 
+    if (activityOn) {
+      toolHoldsInput(this, true);
+    }
     return this._promise;
   }
 
@@ -1054,6 +1057,9 @@ export class ToolOp<
     this.is_modal = false;
 
     super.popModal();
+    if (activityOn) {
+      toolHoldsInput(this, false);
+    }
 
     this._promise = undefined;
 
