@@ -19,7 +19,7 @@ import type { ContextLike, ModelInterface } from "./controller_abstract";
 import type { ToolPropertyTypes } from "../toolsys";
 import { print_stack } from "../util/util";
 import { Matrix4 } from "../util/vectormath";
-import { activityOn, notePollTick, setPathWorkProbe } from "../toolsys/activity";
+import { activityOn, notePathNotify, notePollTick, setPathWorkProbe } from "../toolsys/activity";
 
 /**
  * How a watcher schedules its change callback:
@@ -205,6 +205,9 @@ function markSet(set: Set<WeakRef<AnyWatcher>> | undefined): void {
  *    and wakes every watcher.
  */
 export function notifyPathChange(path?: string, prop?: string): void {
+  if (activityOn) {
+    notePathNotify(path, prop);
+  }
   if (path !== undefined) {
     const key = normalizePath(path);
 

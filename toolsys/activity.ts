@@ -361,6 +361,28 @@ export function notePollTick(): void {
   pollTicks++;
 }
 
+/** Hears a change notification: a datapath, a property name, or neither for a global one. */
+export type NotifyListener = (path: string | undefined, prop: string | undefined) => void;
+
+const notifyListeners = new Set<NotifyListener>();
+
+/** Hears every change notification the path watcher is given, synchronously. Returns the stop. */
+export function onPathNotify(listener: NotifyListener): () => void {
+  notifyListeners.add(listener);
+  return () => notifyListeners.delete(listener);
+}
+
+/** Passes one change notification to the listeners. Called only while tracking is on. */
+export function notePathNotify(path: string | undefined, prop: string | undefined): void {
+  for (const listener of notifyListeners) {
+    try {
+      listener(path, prop);
+    } catch (error) {
+      console.error("a path notification listener threw", error);
+    }
+  }
+}
+
 /** The path watcher's report of its queued work, installed once by pathwatch.ts. */
 export function setPathWorkProbe(probe: () => Omit<PathWork, "pollTicks">): void {
   pathProbe = probe;
