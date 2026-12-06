@@ -19,6 +19,7 @@ import type { ContextLike, ModelInterface } from "./controller_abstract";
 import type { ToolPropertyTypes } from "../toolsys";
 import { print_stack } from "../util/util";
 import { Matrix4 } from "../util/vectormath";
+import { activityOn, notePollTick, setPathWorkProbe } from "../toolsys/activity";
 
 /**
  * How a watcher schedules its change callback:
@@ -85,6 +86,14 @@ function snapshotMethod(v: unknown): (() => unknown) | undefined {
 /** Watchers awaiting the next flush. Strong refs, but only transiently. */
 const dirty = new Set<AnyWatcher>();
 let flushScheduled = false;
+/** Watchers whose `{ trailing: ms }` timer is running; the timer holds each strongly anyway. */
+const debounced = new Set<AnyWatcher>();
+
+setPathWorkProbe(() => ({
+  flushScheduled,
+  dirty    : [...dirty].map((w) => w.path),
+  debounced: [...debounced].map((w) => w.path),
+}));
 
 /**
  * Coarse structural epoch: bumped on tree-shape changes (active-object switch,
@@ -271,6 +280,7 @@ export function clearPathWatchers(): void {
   pathSubs.clear();
   propSubs.clear();
   dirty.clear();
+  debounced.clear();
   warnedNoSnapshotPaths.clear();
 }
 
@@ -355,6 +365,7 @@ export class DataPathWatcher<CTX extends ContextLike = ContextLike> {
     }
 
     dirty.delete(this);
+    debounced.delete(this);
     dropRef(pathSubs, this.rec.pathKey, this.rec.ref);
     dropRef(propSubs, this.rec.propKey, this.rec.ref);
     this.rec.pathKey = this.rec.propKey = undefined;
@@ -383,6 +394,9 @@ export class DataPathWatcher<CTX extends ContextLike = ContextLike> {
 
   /** Per-frame driver for poll mode (the compat safety net). */
   tick(): boolean {
+    if (activityOn) {
+      notePollTick();
+    }
     return this.poll();
   }
 
@@ -408,8 +422,10 @@ export class DataPathWatcher<CTX extends ContextLike = ContextLike> {
         clearTimeout(this.timer);
       }
 
+      debounced.add(this);
       this.timer = setTimeout(() => {
         this.timer = undefined;
+        debounced.delete(this);
 
         if (this.dirtyFlag && !this.removed) {
           this.dirtyFlag = false;

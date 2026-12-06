@@ -6,6 +6,7 @@ import { PropFlags, ToolProperty } from "./toolprop";
 import { CanRunResult, IToolOpConstructor, ResolvedToolDef, ToolDef, ToolOp } from "./toolop";
 import { ContextLike, ToolOpAny } from "../controller/controller_abstract";
 import { defaultRegistry, defaultsFor, registryOf } from "./toolregistry";
+import { activityOn, toolBegin, toolEnd, toolThrew } from "./activity";
 
 /** The default registry's generated macro classes, by identity. */
 export const MacroClasses: Record<string, MacroClassType> = defaultRegistry.macros;
@@ -467,6 +468,10 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
     for (i = 0; i < this.tools.length; i++) {
       if (this.tools[i].is_modal) break;
 
+      if (activityOn) {
+        await this._runTrackedChild(this.tools[i], ctx);
+        continue;
+      }
       await asyncCheck(this.tools[i].undoPre(ctx));
       await asyncCheck(this.tools[i].execPre(ctx));
       await asyncCheck(this.tools[i].exec(ctx));
@@ -479,16 +484,24 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
       this.curtool++;
 
       while (this.curtool < this.tools.length && !this.tools[this.curtool].is_modal) {
-        await asyncCheck(this.tools[this.curtool].undoPre(ctx));
-        await asyncCheck(this.tools[this.curtool].execPre(ctx));
-        await asyncCheck(this.tools[this.curtool].exec(ctx));
-        await asyncCheck(this.tools[this.curtool].execPost(ctx));
-        this._do_connections(this.tools[this.curtool]);
+        if (activityOn) {
+          await this._runTrackedChild(this.tools[this.curtool], ctx);
+        } else {
+          await asyncCheck(this.tools[this.curtool].undoPre(ctx));
+          await asyncCheck(this.tools[this.curtool].execPre(ctx));
+          await asyncCheck(this.tools[this.curtool].exec(ctx));
+          await asyncCheck(this.tools[this.curtool].execPost(ctx));
+          this._do_connections(this.tools[this.curtool]);
+        }
 
         this.curtool++;
       }
 
       if (this.curtool < this.tools.length) {
+        if (activityOn) {
+          await this._startTrackedModalChild(this.tools[this.curtool], ctx, on_modal_end);
+          return;
+        }
         await asyncCheck(this.tools[this.curtool].undoPre(ctx));
         this.tools[this.curtool].modalStart(ctx).then(on_modal_end);
       } else {
@@ -498,8 +511,12 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
 
     if (i < this.tools.length) {
       this.curtool = i;
-      await asyncCheck(this.tools[this.curtool].undoPre(ctx));
-      this.tools[this.curtool].modalStart(ctx).then(on_modal_end);
+      if (activityOn) {
+        await this._startTrackedModalChild(this.tools[this.curtool], ctx, on_modal_end);
+      } else {
+        await asyncCheck(this.tools[this.curtool].undoPre(ctx));
+        this.tools[this.curtool].modalStart(ctx).then(on_modal_end);
+      }
     }
 
     return await this._promise;
@@ -525,11 +542,61 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
     this.loadDefaults(false);
 
     for (let i = 0; i < this.tools.length; i++) {
+      if (activityOn) {
+        await this._runTrackedChild(this.tools[i], ctx);
+        continue;
+      }
       await asyncCheck(this.tools[i].undoPre(ctx));
       await asyncCheck(this.tools[i].execPre(ctx));
       await asyncCheck(this.tools[i].exec(ctx));
       await asyncCheck(this.tools[i].execPost(ctx));
       this._do_connections(this.tools[i]);
+    }
+  }
+
+  /** Runs one tool of the macro as `exec` does, reported as a tool inside it. Tracking only. */
+  private async _runTrackedChild(tool: ToolOpAny, ctx: CTX): Promise<void> {
+    const id = toolBegin("exec", tool, this, "running");
+    try {
+      await asyncCheck(tool.undoPre(ctx));
+      await asyncCheck(tool.execPre(ctx));
+      await asyncCheck(tool.exec(ctx));
+      await asyncCheck(tool.execPost(ctx));
+    } catch (error) {
+      toolThrew(id, error);
+      throw error;
+    }
+    toolEnd(id, "ran");
+    this._do_connections(tool);
+  }
+
+  /**
+   * Starts a modal tool of the macro as `modalStart` does, reported as a tool inside it that ends
+   * when its own modal promise settles, or as thrown if its `undoPre` or `modalStart` throws.
+   * Tracking only.
+   */
+  private async _startTrackedModalChild(
+    tool: ToolOpAny,
+    ctx: ModalCTX,
+    then: () => Promise<void>
+  ): Promise<void> {
+    const id = toolBegin("exec", tool, this, "modal");
+    try {
+      await asyncCheck(tool.undoPre(ctx));
+      // a rejection is passed on unhandled, as the untracked `.then(then)` leaves it
+      tool.modalStart(ctx).then(
+        () => {
+          toolEnd(id, "ran");
+          return then();
+        },
+        (error: unknown) => {
+          toolThrew(id, error);
+          throw error;
+        }
+      );
+    } catch (error) {
+      toolThrew(id, error);
+      throw error;
     }
   }
 

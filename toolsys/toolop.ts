@@ -74,6 +74,7 @@ import { PropFlags, PropTypes, ToolProperty } from "./toolprop";
 import { ContextLike, ToolOpAny } from "../controller";
 import { StructableClass, StructReader } from "../util/nstructjs";
 import { defaultRegistry, defaultsFor } from "./toolregistry";
+import { activityOn, countCanRun } from "./activity";
 
 /** The default registry's class list, by identity — the array `register` pushes to. */
 export const ToolClasses: IToolOpConstructor[] = defaultRegistry.classes;
@@ -255,7 +256,11 @@ export function toolopRefusal<CTX extends ContextLike, ModalCTX extends CTX = CT
   toolop?: ToolOp<any, any, CTX, ModalCTX>
 ): Refusal | undefined | Promise<Refusal | undefined> {
   const answer = cls.canRun(ctx, toolop);
-  return answer instanceof Promise ? answer.then(refusalOf) : refusalOf(answer);
+  if (!(answer instanceof Promise)) {
+    return refusalOf(answer);
+  }
+  const refusal = answer.then(refusalOf);
+  return activityOn ? countCanRun(refusal) : refusal;
 }
 
 /**

@@ -17,6 +17,7 @@ import type { ParseToolPathResult } from "../toolsys/toolpath_parser";
 import type { ToolRegistry } from "../toolsys/toolregistry";
 import { notifyPathChange } from "./pathwatch";
 import { reportRefusal } from "../toolsys/refusal";
+import { activityOn, noteToolSpelling } from "../toolsys/activity";
 import type { DataAPI, DataStruct } from "./controller";
 import type { Screen } from "../../screen/FrameManager";
 
@@ -297,6 +298,9 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
       try {
         if (typeof tool == "string" || !(tool instanceof ToolOp)) {
           tool = this.createTool<Tool>(ctx, tool as string, inputs, unused);
+          if (activityOn && typeof path === "string") {
+            noteToolSpelling(tool, path);
+          }
         }
       } catch (error) {
         print_stack(error as Error);

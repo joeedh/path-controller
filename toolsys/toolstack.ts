@@ -13,6 +13,18 @@ import type { RunnableToolPhase, ToolExecPhase } from "./toolop";
 import { IToolOpConstructor, ToolOp } from "./toolop";
 import type { Refusal } from "./toolop";
 import { ContextLike, ToolOpAny } from "../controller/controller_abstract";
+import {
+  activityOn,
+  lockBegin,
+  lockEnd,
+  toolBegin,
+  toolIdOf,
+  toolEnd,
+  toolStage,
+  toolThrew,
+  trackRun,
+  type ToolCall,
+} from "./activity";
 
 const asyncCheck = async (p: unknown) => (p instanceof Promise ? await p : undefined);
 
@@ -196,6 +208,7 @@ export class ToolStack<
 
     this._lockQueue++;
     const watchdog = this._startDeadlockWatchdog(label);
+    const lockToken = activityOn ? lockBegin() : 0;
 
     try {
       await prev;
@@ -210,6 +223,9 @@ export class ToolStack<
     } finally {
       this._lockLabel = undefined;
       release();
+      if (lockToken) {
+        lockEnd(lockToken);
+      }
     }
   }
 
@@ -248,12 +264,63 @@ export class ToolStack<
     tool: ToolOp<any, any, ContextCls, ModalContextCls>,
     compareInputs: boolean = false
   ): Promise<boolean> {
+    if (activityOn) {
+      return this._tracked("execOrRedo", "execOrRedo", ctx, tool, () =>
+        this._execOrRedo(ctx, tool, compareInputs)
+      );
+    }
+
     const check = this._checkCanRun(ctx, tool);
     if (check) {
       await check;
     }
 
     return this.protect("execOrRedo", () => this._execOrRedo(ctx, tool, compareInputs));
+  }
+
+  /**
+   * What `execTool`, `foldOrExec` and `execOrRedo` do while tool activity tracking is on: ask
+   * `canRun`, then run `cb` under the lock, reporting the tool's start and end. A modal tool's
+   * end waits for its `modalEnd`. With tracking off those methods never reach here.
+   */
+  private _tracked<T>(
+    call: ToolCall,
+    label: string,
+    ctx: ContextCls,
+    toolop: ToolOpAny,
+    cb: () => Promise<T>
+  ): Promise<T> {
+    const id = toolBegin(call, toolop);
+    return trackRun(
+      id,
+      (async () => {
+        const check = this._checkCanRun(ctx, toolop);
+        if (check) {
+          await check;
+        }
+        toolStage(id, "lock");
+        return this.protect(label, () => {
+          toolStage(id, "running");
+          return cb();
+        });
+      })()
+    );
+  }
+
+  /** Runs `cb` under the lock as an undo, a redo or a rerun, reported. Only while tracking is on. */
+  private _trackedHistory<T>(
+    call: ToolCall,
+    target: () => ToolOpAny | undefined,
+    cb: () => Promise<T>
+  ): Promise<T> {
+    const id = toolBegin(call, undefined, undefined, "lock");
+    return trackRun(
+      id,
+      this.protect(call, () => {
+        toolStage(id, "running", target());
+        return cb();
+      })
+    );
   }
 
   /**
@@ -342,13 +409,7 @@ export class ToolStack<
    * reading `head` and driving `undo`/`redo` itself.
    */
   async foldOrExec(ctx: ContextCls, toolop: ToolOpAny): Promise<boolean> {
-    // Both branches gate: a gesture whose op starts refusing mid-drag should stop, not fold
-    const check = this._checkCanRun(ctx, toolop);
-    if (check) {
-      await check;
-    }
-
-    return this.protect("foldOrExec", async () => {
+    const fold = async () => {
       const head = this[this.cur] as ToolOpAny | undefined;
 
       // Folding into an entry with a redo branch after it would leave the branch
@@ -369,10 +430,27 @@ export class ToolStack<
 
       await this._execTool(ctx, toolop);
       return true;
-    });
+    };
+    if (activityOn) {
+      return this._tracked("fold", "foldOrExec", ctx, toolop, fold);
+    }
+
+    // Both branches gate: a gesture whose op starts refusing mid-drag should stop, not fold
+    const check = this._checkCanRun(ctx, toolop);
+    if (check) {
+      await check;
+    }
+
+    return this.protect("foldOrExec", fold);
   }
 
   async execTool(ctx: ContextCls, toolop: ToolOpAny, event?: PointerEvent): Promise<void> {
+    if (activityOn) {
+      return this._tracked("exec", "execTool", ctx, toolop, () =>
+        this._execTool(ctx, toolop, event)
+      );
+    }
+
     const check = this._checkCanRun(ctx, toolop);
     if (check) {
       await check;
@@ -433,16 +511,29 @@ export class ToolStack<
         toolop.modal_ctx = ctx as ModalContextCls;
 
         this.modal_running = true;
+        const activityId = activityOn ? toolIdOf(toolop) : 0;
+        let cancelled = false;
+        let failure: { error: unknown } | undefined;
         const clear = () => {
           this.modal_running = false;
           // the size was cached while the op was still small; the next ask measures it
           toolop.__memsize = undefined;
+          if (activityId) {
+            if (failure) {
+              toolThrew(activityId, failure.error);
+            } else {
+              toolEnd(activityId, cancelled ? "cancelled" : "ran");
+            }
+          }
         };
 
         // kept here, since a later push replaces _undo_branch
         const branch = this._undo_branch;
 
         toolop._on_cancel = (tool: this[0]) => {
+          if (activityId) {
+            cancelled = true;
+          }
           if (tool.undoflag & UndoFlags.NO_UNDO) {
             return;
           }
@@ -474,9 +565,21 @@ export class ToolStack<
           // gesture commits by running another tool before its modalEnd, which
           // would deadlock against a lock held for the whole gesture.
           const modal = toolop.modalStart(ctx as ModalContextCls);
-          modal.then(clear, clear);
+          if (activityId) {
+            // swallowed as below, but the tool ends as having thrown
+            modal.then(clear, (error: unknown) => {
+              failure = { error };
+              clear();
+            });
+            toolStage(activityId, "modal");
+          } else {
+            modal.then(clear, clear);
+          }
         } catch (error) {
           // A synchronous throw never reaches the promise handlers above
+          if (activityId) {
+            failure = { error };
+          }
           clear();
           await this._reportExecError(toolop, tctx as ContextCls, error, "modalStart");
           throw error;
@@ -566,6 +669,13 @@ export class ToolStack<
   }
 
   async undo(): Promise<void> {
+    if (activityOn) {
+      return this._trackedHistory(
+        "undo",
+        () => this[this.cur],
+        () => this._undo()
+      );
+    }
     return this.protect("undo", () => this._undo());
   }
 
@@ -590,6 +700,13 @@ export class ToolStack<
 
   //reruns a tool if it's at the head of the stack
   async rerun(tool?: this[0]): Promise<void> {
+    if (activityOn) {
+      return this._trackedHistory(
+        "rerun",
+        () => tool,
+        () => this._rerun(tool)
+      );
+    }
     return this.protect("rerun", () => this._rerun(tool));
   }
 
@@ -625,6 +742,13 @@ export class ToolStack<
   }
 
   async redo(): Promise<void> {
+    if (activityOn) {
+      return this._trackedHistory(
+        "redo",
+        () => this[this.cur + 1],
+        () => this._redo()
+      );
+    }
     return this.protect("redo", () => this._redo());
   }
 

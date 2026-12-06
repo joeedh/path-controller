@@ -5,6 +5,7 @@ import { ContextLike } from "../controller";
 import { reportIfRefused } from "../toolsys/refusal";
 import { logRefusal } from "../toolsys/refusal_default";
 import type { ToolRefusedError } from "../toolsys/toolop";
+import { activityOn, clearToolRoute, setToolRoute } from "../toolsys/activity";
 
 declare global {
   // @ts-ignore XXX
@@ -932,6 +933,20 @@ export class HotKey {
   }
 
   exec(ctx: ContextLike): void {
+    if (!activityOn) {
+      this._exec(ctx);
+      return;
+    }
+    const command = typeof this.action == "string" ? this.action : undefined;
+    setToolRoute("hotkey", this.buildString(), command);
+    try {
+      this._exec(ctx);
+    } finally {
+      clearToolRoute();
+    }
+  }
+
+  private _exec(ctx: ContextLike): void {
     if (typeof this.action == "string") {
       // A toolpath naming a tool that isn't registered (its provider is absent or
       // disabled) rejects asynchronously, past KeyMap.handle's try/catch. Log and
