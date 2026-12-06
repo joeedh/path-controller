@@ -412,7 +412,11 @@ export function countHandler(result: unknown): void {
       handlersPending--;
     }
   };
-  (result as PromiseLike<unknown>).then(done, done);
+  // a rejection is passed on unhandled, as it would be with tracking off
+  (result as PromiseLike<unknown>).then(done, (error: unknown) => {
+    done();
+    throw error;
+  });
 }
 
 /** Counts a toolstack operation that holds or waits for the lock; returns its token. */
