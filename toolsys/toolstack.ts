@@ -72,6 +72,22 @@ export class ToolStack<
   private _lockLabel?: string;
   /** Operations waiting on the lock, not counting the holder. */
   private _lockQueue = 0;
+  private _revision = 0;
+
+  /**
+   * Moves whenever the stack may have changed: a push, a fold, an undo, a redo, a cancel, a reset
+   * or a load, and the start and end of a modal tool. A control that shows whether a command may
+   * run compares it with the value it last saw, instead of asking every frame. A `push()` or a
+   * `length = 0` made from outside the lock does not move it; call `touch()` after one.
+   */
+  get revision(): number {
+    return this._revision;
+  }
+
+  /** Marks the stack as changed, for whatever reads `revision`. */
+  touch(): void {
+    this._revision++;
+  }
 
   constructor(ctx?: ContextCls) {
     // note: nstructjs requires constructors take no required arguments
@@ -167,6 +183,7 @@ export class ToolStack<
     this.modal_running = false;
     this.cur = -1;
     this.length = 0;
+    this.touch();
   }
 
   /** True while an operation holds the lock. */
@@ -221,6 +238,8 @@ export class ToolStack<
     try {
       return await cb();
     } finally {
+      // every change to the stack but a reset, a load and a modal tool's end runs under the lock
+      this.touch();
       this._lockLabel = undefined;
       release();
       if (lockToken) {
@@ -516,6 +535,7 @@ export class ToolStack<
         let failure: { error: unknown } | undefined;
         const clear = () => {
           this.modal_running = false;
+          this.touch();
           // the size was cached while the op was still small; the next ask measures it
           toolop.__memsize = undefined;
           if (activityId) {
@@ -883,6 +903,7 @@ export class ToolStack<
     }
 
     delete this._stack;
+    this.touch();
   }
 
   //note that this makes sure tool classes are registered with nstructjs

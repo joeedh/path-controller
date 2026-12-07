@@ -20,6 +20,7 @@ import type { ToolPropertyTypes } from "../toolsys";
 import { print_stack } from "../util/util";
 import { Matrix4 } from "../util/vectormath";
 import { activityOn, notePathNotify, notePollTick, setPathWorkProbe } from "../toolsys/activity";
+import { bumpPathNotifyGen } from "./notify_gen";
 
 /**
  * How a watcher schedules its change callback:
@@ -205,6 +206,7 @@ function markSet(set: Set<WeakRef<AnyWatcher>> | undefined): void {
  *    and wakes every watcher.
  */
 export function notifyPathChange(path?: string, prop?: string): void {
+  bumpPathNotifyGen();
   if (activityOn) {
     notePathNotify(path, prop);
   }
