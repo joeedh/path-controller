@@ -16,7 +16,7 @@
  **/
 import nstructjs from "../util/struct";
 import config from "../config/config";
-import { ToolOp, PropertySlots } from "../toolsys/toolop";
+import { ToolOp, PropertySlots, UndoFlags } from "../toolsys/toolop";
 
 import * as util from "../util/util";
 import { Vector2 } from "../util/vectormath";
@@ -217,13 +217,21 @@ class CurvePointList extends Array<Curve1DPoint> {
   active: Curve1DPoint | undefined;
 }
 
+/** The part of a context the curve editor's tools are run through. */
+interface CurveToolContext {
+  api: {
+    execTool(ctx: unknown, tool: unknown, args?: Record<string, unknown>): unknown;
+    createTool(ctx: unknown, path: string, args?: Record<string, unknown>): ToolOp;
+  };
+}
+
 /** UI data stored on BSplineCurve for GUI event handling */
 interface BSplineUIData {
   start_mpos: Vector2;
   transpoints: Curve1DPoint[];
-  dom: {
-    ctx: { api: { execTool(ctx: unknown, tool: unknown, args?: Record<string, unknown>): void } };
-  };
+  dom: { ctx: CurveToolContext };
+  /** Whether the editor's tools leave undo steps, read at each run. */
+  toolUndo: () => boolean;
   canvas: HTMLCanvasElement;
   g: CanvasRenderingContext2D;
   transforming: boolean;
@@ -462,6 +470,8 @@ export class BSplineTransformOp<CTX extends ContextLike> extends ToolOp<
   first = true;
   start_mpos = new Vector2();
   _undo: Curve1DPoint[] = [];
+  // the points as the drag found them, put back on a cancel whether or not the op is a step
+  _start: Curve1DPoint[] = [];
 
   static tooldef() {
     return {
@@ -569,8 +579,17 @@ export class BSplineTransformOp<CTX extends ContextLike> extends ToolOp<
     for (const p of bspline.points) {
       p.startco.load(p.co);
     }
+    this._start = this.storePoints(ctx);
 
     return promise;
+  }
+
+  override modalEnd(was_cancelled?: boolean) {
+    const ctx = this.modal_ctx;
+    if (was_cancelled && ctx) {
+      this.loadPoints(ctx, this._start);
+    }
+    super.modalEnd(was_cancelled);
   }
 
   on_pointermove(e: { x: number; y: number }) {
@@ -1741,7 +1760,8 @@ curve1d.BSplineCurve {
     canvas: HTMLCanvasElement & { g: CanvasRenderingContext2D },
     drawTransform: [number, [number, number]],
     datapath?: string,
-    onSourceUpdate?: () => void
+    onSourceUpdate?: () => void,
+    toolUndo: () => boolean = () => true
   ) {
     const cvs = canvas;
     const drawTrans = drawTransform;
@@ -1763,6 +1783,7 @@ curve1d.BSplineCurve {
       transforming: false,
       draw_trans  : drawTrans,
       datapath    : dpath,
+      toolUndo,
     };
 
     cvs.addEventListener("touchstart", this.on_touchstart);
@@ -1785,8 +1806,7 @@ curve1d.BSplineCurve {
 
       const icon = strip.iconbutton(-1, uiname, () => {
         if (dpath) {
-          const r = row;
-          r.ctx.api.execTool<Curve1dBSplineLoadTemplOp>(r.ctx, "curve1d.bspline_load_template", {
+          this.runTool(row.ctx, "curve1d.bspline_load_template", {
             dataPath: dpath,
             template: SplineTemplates[k as keyof typeof SplineTemplates],
           });
@@ -1823,12 +1843,7 @@ curve1d.BSplineCurve {
 
     row.iconbutton(icon, "Delete Point", () => {
       if (dpath) {
-        const r = row as {
-          ctx: {
-            api: { execTool(ctx: unknown, tool: string, args: Record<string, unknown>): void };
-          };
-        };
-        r.ctx.api.execTool(r.ctx, "curve1d.bspline_delete_point", {
+        this.runTool(row.ctx, "curve1d.bspline_delete_point", {
           dataPath: dpath,
         });
       } else {
@@ -1841,12 +1856,7 @@ curve1d.BSplineCurve {
 
     row.button("Reset", () => {
       if (dpath) {
-        const r = row as {
-          ctx: {
-            api: { execTool(ctx: unknown, tool: string, args: Record<string, unknown>): void };
-          };
-        };
-        r.ctx.api.execTool(r.ctx, "curve1d.reset_bspline", {
+        this.runTool(row.ctx, "curve1d.reset_bspline", {
           dataPath: dpath,
         });
         if (srcUpdate) srcUpdate();
@@ -1925,7 +1935,21 @@ curve1d.BSplineCurve {
     transform_op.inputs.dataPath.setValue(ui.datapath!);
     transform_op.inputs.dpi.setValue(dpi);
 
-    ui.dom.ctx.api.execTool(ui.dom.ctx, transform_op);
+    this.runTool(ui.dom.ctx, transform_op);
+  }
+
+  /** Runs one of the editor's tools, as no undo step when the widget's tools leave none. */
+  runTool(ctx: unknown, tool: string | ToolOp, inputs: Record<string, unknown> = {}) {
+    const { api } = ctx as CurveToolContext;
+    const ui = this.uidata as unknown as BSplineUIData | undefined;
+    if (!ui || ui.toolUndo()) {
+      api.execTool(ctx, tool, inputs);
+      return;
+    }
+
+    const op = typeof tool === "string" ? api.createTool(ctx, tool, inputs) : tool;
+    op.undoflag = (op.undoflag ?? 0) | UndoFlags.NO_UNDO;
+    api.execTool(ctx, op);
   }
 
   _on_mousedown(e: MouseEvent | WrappedMouseEvent) {
@@ -1954,7 +1978,7 @@ curve1d.BSplineCurve {
       if (ui.datapath) {
         const state = e.shiftKey ? !(this.points.highlight.flag & CurveFlags.SELECT) : true;
 
-        ui.dom.ctx.api.execTool(ui.dom.ctx, "curve1d.bspline_select_point", {
+        this.runTool(ui.dom.ctx, "curve1d.bspline_select_point", {
           dataPath: ui.datapath,
           state,
           unique: !e.shiftKey,
@@ -1977,7 +2001,7 @@ curve1d.BSplineCurve {
          * event.
          **/
         const start_mpos = ui.start_mpos;
-        ui.dom.ctx.api.execTool(ui.dom.ctx, "curve1d.bspline_add_point", {
+        this.runTool(ui.dom.ctx, "curve1d.bspline_add_point", {
           dataPath: ui.datapath,
           x       : start_mpos[0],
           y       : start_mpos[1],

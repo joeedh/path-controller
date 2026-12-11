@@ -140,7 +140,8 @@ export class CurveTypeData<TYPE extends string = string, UIDATA = any> {
     canvas?: unknown,
     drawTransform?: unknown,
     datapath?: unknown,
-    onSourceUpdate?: unknown
+    onSourceUpdate?: unknown,
+    toolUndo?: () => boolean
   ): void {}
 
   killGUI(
