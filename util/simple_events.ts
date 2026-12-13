@@ -6,6 +6,7 @@ import { reportIfRefused } from "../toolsys/refusal";
 import { logRefusal } from "../toolsys/refusal_default";
 import type { ToolRefusedError } from "../toolsys/toolop";
 import { activityOn, clearToolRoute, countHandler, setToolRoute } from "../toolsys/activity";
+import { noteFollowedInputMoved } from "../controller/notify_gen";
 
 declare global {
   // @ts-ignore XXX
@@ -781,6 +782,10 @@ export function popModalLight(state: ModalState | undefined): void {
   state.handlers = {};
   (modalstack as unknown as { remove(item: ModalState): void }).remove(state);
   ContextAreaClass!.unlock();
+  if (modalstack.length === 0) {
+    // tool buttons skip their canRun checks while a modal runs; this asks the moved ones again
+    noteFollowedInputMoved();
+  }
 
   if (cconst.DEBUG.modalEvents) {
     console.warn("popModalLight", modalstack, state.pointer ? "(pointer events)" : "");

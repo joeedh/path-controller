@@ -20,7 +20,7 @@ import type { ToolPropertyTypes } from "../toolsys";
 import { print_stack } from "../util/util";
 import { Matrix4 } from "../util/vectormath";
 import { activityOn, notePathNotify, notePollTick, setPathWorkProbe } from "../toolsys/activity";
-import { bumpPathNotifyGen } from "./notify_gen";
+import { bumpPathNotifyGen, runFollowerWake, setFollowerFlushScheduler } from "./notify_gen";
 
 /**
  * How a watcher schedules its change callback:
@@ -229,33 +229,65 @@ export function notifyPathChange(path?: string, prop?: string): void {
   }
 }
 
+/** The scheduled flush, which runs once at whichever of its callbacks comes first. */
+let scheduledRun: (() => void) | undefined;
+
+function pageHidden(): boolean {
+  return typeof document !== "undefined" && document.hidden;
+}
+
 function scheduleFlush(): void {
   if (flushScheduled) return;
   flushScheduled = true;
 
   const run = () => {
+    if (scheduledRun !== run) return;
+    scheduledRun = undefined;
     flushScheduled = false;
     flushPathNotifications();
   };
+  scheduledRun = run;
 
-  /* non-DOM/test/node contexts have no rAF; fall back to a microtask so
-   * vitest can drive notifications (or call flushPathNotifications directly) */
-  if (typeof requestAnimationFrame === "function") {
+  // a hidden window runs no animation frames, so a timer stands in for them there
+  if (pageHidden()) {
+    setTimeout(run, 0);
+  } else if (typeof requestAnimationFrame === "function") {
     requestAnimationFrame(run);
   } else {
+    /* non-DOM/test/node contexts have no rAF; fall back to a microtask so
+     * vitest can drive notifications (or call flushPathNotifications directly) */
     queueMicrotask(run);
   }
 }
 
-/** Synchronously drain the dirty set, invoking each dirty watcher once. */
-export function flushPathNotifications(): void {
-  while (dirty.size > 0) {
-    const batch = [...dirty];
-    dirty.clear();
-
-    for (const w of batch) {
-      w.flush();
+if (typeof document !== "undefined") {
+  // a frame asked for before the window was hidden will not come until it is shown again
+  document.addEventListener("visibilitychange", () => {
+    if (pageHidden() && scheduledRun !== undefined) {
+      setTimeout(scheduledRun, 0);
     }
+  });
+}
+
+setFollowerFlushScheduler(scheduleFlush);
+
+/**
+ * Synchronously drain the dirty set, invoking each dirty watcher once, then let the tool buttons
+ * that follow `canRun` ask it again.
+ */
+export function flushPathNotifications(): void {
+  try {
+    while (dirty.size > 0) {
+      const batch = [...dirty];
+      dirty.clear();
+
+      for (const w of batch) {
+        w.flush();
+      }
+    }
+  } finally {
+    // so that a watcher that throws cannot leave the wake pending for good
+    runFollowerWake();
   }
 }
 

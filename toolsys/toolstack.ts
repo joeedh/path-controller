@@ -13,6 +13,7 @@ import type { RunnableToolPhase, ToolExecPhase } from "./toolop";
 import { IToolOpConstructor, ToolOp } from "./toolop";
 import type { Refusal } from "./toolop";
 import { ContextLike, ToolOpAny } from "../controller/controller_abstract";
+import { noteFollowedInputMoved } from "../controller/notify_gen";
 import {
   activityOn,
   lockBegin,
@@ -87,6 +88,7 @@ export class ToolStack<
   /** Marks the stack as changed, for whatever reads `revision`. */
   touch(): void {
     this._revision++;
+    noteFollowedInputMoved();
   }
 
   constructor(ctx?: ContextCls) {
@@ -112,7 +114,7 @@ export class ToolStack<
   }
 
   get head(): Promise<ToolOpAny | undefined> {
-    return this.protect("toolstackHead", async () => this[this.cur]);
+    return this.protect("toolstackHead", async () => this[this.cur], false);
   }
 
   /**
@@ -215,8 +217,9 @@ export class ToolStack<
    * Never call this from inside another protected region — the lock is not
    * reentrant, and the inner call would wait forever on its own caller. Every
    * internal caller uses the unlocked `_`-prefixed implementation instead.
+   * Pass `changes = false` for a read, so that it does not move `revision`.
    */
-  private async protect<T>(label: string, cb: () => Promise<T>): Promise<T> {
+  private async protect<T>(label: string, cb: () => Promise<T>, changes = true): Promise<T> {
     const prev = this._lockTail;
 
     let release!: () => void;
@@ -238,8 +241,11 @@ export class ToolStack<
     try {
       return await cb();
     } finally {
-      // every change to the stack but a reset, a load and a modal tool's end runs under the lock
-      this.touch();
+      // every change to the stack but a reset, a load and a modal tool's end runs under the lock;
+      // a read such as head changes nothing, and touching for it would wake canRun buttons
+      if (changes) {
+        this.touch();
+      }
       this._lockLabel = undefined;
       release();
       if (lockToken) {
