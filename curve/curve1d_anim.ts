@@ -87,7 +87,8 @@ curve1d.SimpleCurveBase {
 
     this.params = {};
     for (const k in params) {
-      this.params[k] = params[k][1] as number;
+      // a check writes 1 or 0 and a file gives a number back, so a boolean default is stored as one
+      this.params[k] = Number(params[k][1]);
     }
   }
 
@@ -218,9 +219,9 @@ curve1d.SimpleCurveBase {
   }
 
   loadJSON(obj: Record<string, unknown>): this {
-    const params = obj.params as Record<string, number>;
+    const params = obj.params as Record<string, number | boolean>;
     for (const k in params) {
-      this.params[k] = params[k];
+      this.params[k] = Number(params[k]);
     }
 
     return this;
@@ -247,7 +248,7 @@ curve1d.SimpleCurveBase {
 
     for (const k in pdef) {
       if (!(k in this.params)) {
-        this.params[k] = pdef[k][1] as number;
+        this.params[k] = Number(pdef[k][1]);
       }
     }
   }
