@@ -4,6 +4,7 @@ import { BSplineCurve } from "./curve1d_bspline";
 
 export * from "./curve1d_basic";
 export * from "./curve1d_bspline";
+export * from "./curve1d_bspline_ops";
 export * from "./curve1d_anim";
 
 export type AllCurveTypes =
