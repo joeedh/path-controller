@@ -3,8 +3,6 @@ import { CurveTypeData } from "./curve1d_base";
 import Ease from "./ease";
 import * as util from "../util/util";
 import type { StructReader } from "../util/nstructjs";
-import type { Container } from "../../core/ui";
-import type { Check, IconCheck } from "../../widgets/ui_widgets";
 
 function bez3(a: number, b: number, c: number, t: number): number {
   const r1 = a + (b - a) * t;
@@ -95,10 +93,6 @@ curve1d.SimpleCurveBase {
     }
   }
 
-  get hasGUI(): boolean {
-    return true;
-  }
-
   calcHashKey(digest: util.HashDigest = _udigest.reset()): number {
     const d = digest;
     super.calcHashKey(d);
@@ -128,49 +122,6 @@ curve1d.SimpleCurveBase {
 
   redraw(): void {
     if (this.parent) this.parent.redraw();
-  }
-
-  makeGUI(container: Container): void {
-    const def = this.constructor.define();
-    const params = def.params;
-    const elemKeyMap = new Map<any, string>();
-
-    for (const k in params) {
-      const p = params[k];
-
-      if (p[2] === BOOL_FLAG) {
-        const check = container.check(undefined, p[0]);
-        check.checked = !!this.params[k];
-        elemKeyMap.set(check, k);
-
-        const this2 = this;
-        check.on_change = function (this: IconCheck | Check) {
-          this2.params[elemKeyMap.get(this)! as string] = this.checked ? 1 : 0;
-          this2.update();
-          this2.redraw();
-        };
-      } else {
-        const slider = container.slider(undefined, {
-          name      : p[0],
-          defaultval: this.params[k],
-          min       : p[2],
-          max       : p[3],
-        });
-        slider.baseUnit = slider.displayUnit = "none";
-        elemKeyMap.set(slider, k)!;
-
-        const this2 = this;
-        slider.on_change = function (this: IconCheck | Check) {
-          this2.params[elemKeyMap.get(this)! as string] = Number(this.value);
-          this2.update();
-          this2.redraw();
-        };
-      }
-    }
-  }
-
-  killGUI(container: Container): void {
-    container.clear();
   }
 
   evaluate(_s: number): number {

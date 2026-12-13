@@ -1,7 +1,6 @@
 import nstructjs from "../util/struct";
 import { StructReader } from "../util/nstructjs";
 import * as util from "../util/util";
-import { Container } from "../../core/ui";
 
 /** Definition returned by CurveTypeData.define() and subclass overrides */
 export interface CurveTypeDefine {
@@ -54,12 +53,17 @@ interface CurveParent {
   _on_change(): void;
 }
 
+/** @deprecated The built-in curve types keep no GUI state; their editors live in path.ux. */
 export type BaseUiData = {
   canvas: HTMLCanvasElement;
   g: CanvasRenderingContext2D;
   draw_trans: [number, [number, number]];
 };
 
+/**
+ * One kind of curve, as `Curve1D.generators` holds it. `UIDATA` and `uidata` are deprecated: they
+ * served `makeGUI`, and the built-in types no longer use them.
+ */
 export class CurveTypeData<TYPE extends string = string, UIDATA = any> {
   static STRUCT: string;
   type: TYPE;
@@ -74,8 +78,9 @@ export class CurveTypeData<TYPE extends string = string, UIDATA = any> {
     this.uidata = undefined;
   }
 
+  /** @deprecated A curve's editor is registered with `registerCurveEditor` in path.ux. */
   get hasGUI(): boolean {
-    throw new Error("get hasGUI(): implement me!");
+    return this.uidata !== undefined;
   }
 
   static register(cls: CurveTypeDataConstructor): void {
@@ -135,8 +140,12 @@ export class CurveTypeData<TYPE extends string = string, UIDATA = any> {
     if (this.parent) this.parent.redraw();
   }
 
+  /**
+   * @deprecated Register a `CurveEditor` with `registerCurveEditor` instead. The curve widget
+   * still calls this for a curve type that has no registered editor.
+   */
   makeGUI(
-    container: Container,
+    container: unknown,
     canvas?: unknown,
     drawTransform?: unknown,
     datapath?: unknown,
@@ -144,15 +153,16 @@ export class CurveTypeData<TYPE extends string = string, UIDATA = any> {
     toolUndo?: () => boolean
   ): void {}
 
+  /** @deprecated See `makeGUI`. */
   killGUI(
-    container: Container,
+    container: unknown,
     canvas?: unknown,
     g?: unknown,
     draw_transform?: unknown,
     extra?: unknown
   ): void {
     if (container && typeof container === "object" && "clear" in container) {
-      container.clear();
+      (container as { clear(): void }).clear();
     }
   }
 

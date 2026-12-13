@@ -9,6 +9,8 @@ import {
 } from "../toolsys/toolprop";
 import { Vector2 } from "../util/vectormath";
 import type { ContextLike } from "../controller/controller_abstract";
+import type { DataAPI } from "../controller/controller";
+import { notifyPropertyChanged } from "../controller/property_structs";
 import { CurveFlags } from "./curve1d_base";
 import type { BSplineCurve, Curve1DPoint } from "./curve1d_bspline";
 import {
@@ -18,6 +20,13 @@ import {
   type Curve1DObject,
   type CurveToolContext,
 } from "./curve1d_bspline_shared";
+
+/** Tells the curve's property and its watchers that a tool changed the curve in place. */
+function notifyCurve(ctx: unknown, path: string | undefined) {
+  if (path) {
+    notifyPropertyChanged(ctx, (ctx as CurveToolContext).api as unknown as DataAPI, path);
+  }
+}
 
 export class Curve1dBSplineOpBase<
   Inputs extends PropertySlots = {},
@@ -49,6 +58,7 @@ export class Curve1dBSplineOpBase<
     if (curve1d && this._undo) {
       curve1d.load(this._undo);
       curve1d._fireEvent("update", curve1d);
+      notifyCurve(ctx, this.getInputs().dataPath);
     }
   }
 
@@ -74,6 +84,7 @@ export class Curve1dBSplineOpBase<
     const curve1d = this.getCurve1d(ctx);
     if (curve1d) {
       curve1d._fireEvent("update", curve1d);
+      notifyCurve(ctx, this.getInputs().dataPath);
     }
   }
 }
@@ -131,21 +142,27 @@ export class Curve1dBSplineLoadTemplOp<
 
 ToolOp.register(Curve1dBSplineLoadTemplOp);
 
+/** Deletes the point whose id is `point`, or the selected points when `point` is -1 (D7). */
 export class Curve1dBSplineDeleteOp<
   CTX extends ContextLike = ContextLike,
-> extends Curve1dBSplineOpBase<{}, {}, CTX> {
+> extends Curve1dBSplineOpBase<{ point: IntProperty }, {}, CTX> {
   static override tooldef() {
+    const def = super.tooldef();
     return {
-      ...super.tooldef(),
+      ...def,
       toolpath: "curve1d.bspline_delete_point",
+      inputs: {
+        ...def.inputs,
+        point: new IntProperty(-1),
+      },
     };
   }
 
   exec(ctx: CTX) {
     const curve1d = this.getCurve1d(ctx);
-
     if (curve1d) {
-      curve1d.generators.active.deletePoint();
+      const { point } = this.getInputs();
+      curve1d.generators.active.deletePoint(point !== undefined && point >= 0 ? point : undefined);
     }
   }
 }
@@ -281,7 +298,9 @@ class Curve1dBSplineCommitOp<CTX extends ContextLike = ContextLike> extends Curv
 
   execPost(ctx: CTX) {
     if (this.applied) {
+      // the widgets already show the result, but a watcher of the path has not heard of it
       this.applied = false;
+      notifyCurve(ctx, this.getInputs().dataPath);
       return;
     }
     super.execPost(ctx);
@@ -390,17 +409,16 @@ export class BSplineTransformOp<CTX extends ContextLike> extends ToolOp<
   }
 
   finish(cancel = false) {
-    const ctx = this.modal_ctx!;
-    const curve1d = this.gestureCurve ?? this.getCurve1d(ctx);
     this.modalEnd(cancel);
-
-    if (curve1d) {
-      (curve1d.generators as { active: { fastmode: boolean } }).active.fastmode = false;
-    }
   }
 
   on_pointerup(_e: PointerEvent) {
     this.finish();
+  }
+
+  /** The browser took the pointer away, so the drag ends as Escape ends it (J92). */
+  on_pointercancel(_e: PointerEvent) {
+    this.finish(true);
   }
 
   /** The curve the datapath names, while it is still the one the gesture started on. */
@@ -443,9 +461,16 @@ export class BSplineTransformOp<CTX extends ContextLike> extends ToolOp<
     this.gestureStart = undefined;
     this.gestureCurve = undefined;
     this.commit = undefined;
+    // every way out of the drag ends its fast preview, Escape included (J93)
+    if (edited) {
+      edited.generators.active.fastmode = false;
+    }
     if (was_cancelled && edited && start) {
       edited.load(start);
       edited._fireEvent("update", edited);
+      if (ctx) {
+        notifyCurve(ctx, this.getInputs().dataPath);
+      }
     } else if (ctx && curve1d && start && !start.equals(curve1d)) {
       const op = new Curve1dBSplineCommitOp<CTX>();
       op.inputs.dataPath.setValue(this.getInputs().dataPath);
@@ -471,7 +496,7 @@ export class BSplineTransformOp<CTX extends ContextLike> extends ToolOp<
 
     const curve1d = this.heldCurve(this.modal_ctx!);
     if (curve1d) {
-      (curve1d.generators as { active: { fastmode: boolean } }).active.fastmode = true;
+      curve1d.generators.active.fastmode = true;
     }
 
     const { dpi } = this.getInputs();

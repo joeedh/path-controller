@@ -1,9 +1,7 @@
 import nstructjs from "../util/struct";
-import { BaseUiData, CurveTypeData } from "./curve1d_base";
+import { CurveTypeData } from "./curve1d_base";
 import { Vector2 } from "../util/vectormath";
 import * as util from "../util/util";
-import type { Container } from "../../core/ui";
-import type { TextBox } from "../../widgets/ui_textbox";
 
 const _udigest = new util.HashDigest();
 
@@ -11,10 +9,7 @@ function feq(a: number, b: number): boolean {
   return Math.abs(a - b) < 0.00001;
 }
 
-export class EquationCurve extends CurveTypeData<
-  "EquationCurve",
-  BaseUiData & { textbox?: TextBox }
-> {
+export class EquationCurve extends CurveTypeData<"EquationCurve"> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
@@ -48,10 +43,6 @@ curve1d.EquationCurve {
     this._last_xrange = new Vector2();
     this._func = undefined;
     this._haserror = false;
-  }
-
-  get hasGUI(): boolean {
-    return this.uidata !== undefined;
   }
 
   static define(): { uiname: string; name: string; typeName: string } {
@@ -96,51 +87,6 @@ curve1d.EquationCurve {
     return this;
   }
 
-  makeGUI(
-    container: Container,
-    canvas?: HTMLCanvasElement & { g: CanvasRenderingContext2D },
-    drawTransform?: [number, [number, number]]
-  ): void {
-    this.uidata = {
-      canvas    : canvas!,
-      g         : canvas!.g!,
-      draw_trans: drawTransform!,
-    };
-
-    const row = (container.row as Function)() as Record<string, Function>;
-    const text = ((this.uidata as Record<string, unknown>).textbox = (row.textbox as Function)(
-      undefined,
-      "" + this.equation
-    ));
-    text.onchange = (val: string) => {
-      console.log(val);
-      this.equation = val;
-      this.update();
-      this.redraw();
-    };
-    container.label("Equation");
-  }
-
-  killGUI(_container: Container): void {
-    if (this.uidata !== undefined) {
-      const ud = this.uidata;
-      if (ud.textbox) {
-        ud.textbox.remove();
-      }
-    }
-
-    this.uidata = undefined;
-  }
-
-  updateTextBox(): void {
-    if (this.uidata) {
-      const ud = this.uidata as Record<string, unknown>;
-      if (ud.textbox) {
-        (ud.textbox as Record<string, unknown>).text = this.equation;
-      }
-    }
-  }
-
   evaluate(s: number): number {
     let update: boolean = !!this.hermite || this._last_equation !== this.equation;
     update = update || this._last_xrange.vectorDistance!(this.parent!.xRange) > 0.0;
@@ -150,7 +96,6 @@ curve1d.EquationCurve {
       this._last_xrange.load(this.parent!.xRange);
       this._last_equation = this.equation;
 
-      this.updateTextBox();
       this.#makeFunc();
 
       this._evaluate(0.0);
@@ -326,14 +271,7 @@ curve1d.EquationCurve {
 
 CurveTypeData.register(EquationCurve);
 
-export class GuassianCurve extends CurveTypeData<
-  "GuassianCurve",
-  BaseUiData & {
-    hslider: ReturnType<Container["slider"]>;
-    oslider: ReturnType<Container["slider"]>;
-    dslider: ReturnType<Container["slider"]>;
-  }
-> {
+export class GuassianCurve extends CurveTypeData<"GuassianCurve"> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
@@ -355,10 +293,6 @@ curve1d.GuassianCurve {
     this.height = 1.0;
     this.offset = 1.0;
     this.deviation = 0.3; //standard deviation
-  }
-
-  get hasGUI(): boolean {
-    return this.uidata !== undefined;
   }
 
   static define(): { uiname: string; name: string; typeName: string } {
@@ -410,50 +344,6 @@ curve1d.GuassianCurve {
     this.deviation = obj.deviation as number;
 
     return this;
-  }
-
-  makeGUI(
-    container: Container,
-    canvas?: HTMLCanvasElement & { g: CanvasRenderingContext2D },
-    drawTransform?: [number, [number, number]]
-  ): void {
-    this.uidata = {
-      canvas    : canvas!,
-      g         : canvas!.g,
-      draw_trans: drawTransform!,
-      hslider   : container.slider(undefined, "Height", this.height, -10, 10, 0.05),
-      oslider   : container.slider(undefined, "Offset", this.offset, -10, 10, 0.05),
-      dslider   : container.slider(undefined, "STD Deviation", this.deviation, -10, 10, 0.05),
-    };
-
-    this.uidata.hslider.on_change = () => {
-      this.height = this.uidata!.hslider.value;
-      this.redraw();
-      this.update();
-    };
-
-    this.uidata.oslider.on_change = () => {
-      this.offset = this.uidata!.oslider.value;
-      this.redraw();
-      this.update();
-    };
-
-    this.uidata.dslider.on_change = () => {
-      this.deviation = this.uidata!.dslider.value;
-      this.redraw();
-      this.update();
-    };
-  }
-
-  killGUI(_container: Container): void {
-    if (this.uidata !== undefined) {
-      const ud = this.uidata;
-      ud.hslider.remove();
-      ud.oslider.remove();
-      ud.dslider.remove();
-    }
-
-    this.uidata = undefined;
   }
 
   evaluate(s: number): number {

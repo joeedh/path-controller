@@ -7,29 +7,15 @@
  * It's actually a 2d bspline curve class that
  * uses a root finding algorithm to find the value
  * along the x dimension.
- *
- * To make things worse, due to the rule that widgets
- * cannot store direct references into the data model
- * there is a lot of weird event handling code that's
- * used by curve widgets to sync their internal curve copy
- * and the model.
  **/
 import nstructjs from "../util/struct";
 import config from "../config/config";
-import { ToolOp, UndoFlags } from "../toolsys/toolop";
 
 import * as util from "../util/util";
 import { Vector2 } from "../util/vectormath";
 import { IndexRange } from "../util/indexRange";
 import type { StructReader } from "../util/nstructjs";
-import {
-  RecalcFlags,
-  SplineTemplates,
-  type BSplineCurveParent,
-  type Curve1DObject,
-  type CurveToolContext,
-} from "./curve1d_bspline_shared";
-import { BSplineTransformOp } from "./curve1d_bspline_ops";
+import { RecalcFlags, SplineTemplates, type BSplineCurveParent } from "./curve1d_bspline_shared";
 
 export { SplineTemplates };
 
@@ -151,42 +137,12 @@ export function binomial(n: number, i: number): number {
 }
 
 import { CurveFlags, TangentModes, CurveTypeData } from "./curve1d_base";
-import type { IconMap } from "../toolsys/toolprop";
 import { JSONAny } from "../controller";
-import { Container } from "../../pathux";
-
-/** Simulated mouse event for touch event wrapping */
-interface WrappedMouseEvent {
-  x: number;
-  y: number;
-  button: number;
-  shiftKey: boolean;
-  altKey: boolean;
-  ctrlKey: boolean;
-  isTouch: boolean;
-  metaKey: boolean;
-  stopPropagation(): void;
-  preventDefault(): void;
-}
 
 /** Points array with highlight and active properties */
 class CurvePointList extends Array<Curve1DPoint> {
   highlight: Curve1DPoint | undefined;
   active: Curve1DPoint | undefined;
-}
-
-/** UI data stored on BSplineCurve for GUI event handling */
-interface BSplineUIData {
-  start_mpos: Vector2;
-  transpoints: Curve1DPoint[];
-  dom: { ctx: CurveToolContext };
-  /** Whether the editor's tools leave undo steps, read at each run. */
-  toolUndo: () => boolean;
-  canvas: HTMLCanvasElement;
-  g: CanvasRenderingContext2D;
-  transforming: boolean;
-  draw_trans: [number, [number, number]];
-  datapath: string | undefined;
 }
 
 export class Curve1DPoint {
@@ -405,7 +361,7 @@ const splineCache = new BSplineCache();
 
 let _idgen = 1;
 
-export class BSplineCurve extends CurveTypeData<"BSplineCurve", BSplineUIData> {
+export class BSplineCurve extends CurveTypeData<"BSplineCurve"> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
@@ -433,18 +389,7 @@ curve1d.BSplineCurve {
   recalc: number;
   basis_tables: number[][];
   eidgen: util.IDGen;
-  mpos: Vector2;
-  _save_hook: (() => void) | undefined;
   highlightPoint: number | undefined;
-
-  on_mousedown: (e: MouseEvent | WrappedMouseEvent) => void;
-  on_mousemove: (e: MouseEvent | WrappedMouseEvent) => void;
-  on_mouseup: (e: MouseEvent | WrappedMouseEvent) => void;
-  on_keydown: (e: KeyboardEvent) => void;
-  on_touchstart: (e: TouchEvent) => void;
-  on_touchmove: (e: TouchEvent) => void;
-  on_touchend: (e: TouchEvent) => void;
-  on_touchcancel: (e: TouchEvent) => void;
 
   constructor() {
     super();
@@ -470,21 +415,6 @@ curve1d.BSplineCurve {
 
     this.add(0, 0);
     this.add(1, 1);
-
-    this.mpos = new Vector2();
-
-    this.on_mousedown = this._on_mousedown.bind(this);
-    this.on_mousemove = this._on_mousemove.bind(this);
-    this.on_mouseup = this._on_mouseup.bind(this);
-    this.on_keydown = this._on_keydown.bind(this);
-    this.on_touchstart = this._on_touchstart.bind(this);
-    this.on_touchmove = this._on_touchmove.bind(this);
-    this.on_touchend = this._on_touchend.bind(this);
-    this.on_touchcancel = this._on_touchcancel.bind(this);
-  }
-
-  get hasGUI() {
-    return this.uidata !== undefined;
   }
 
   static define() {
@@ -690,7 +620,6 @@ curve1d.BSplineCurve {
     this.points.highlight = undefined;
     this.eidgen = util.IDGen.fromJSON(obj.eidgen as { cur?: number; _cur?: number });
     this.recalc = RecalcFlags.ALL;
-    this.mpos = new Vector2();
 
     const points = obj.points as JSONAny;
     for (let i = 0; i < points.length; i++) {
@@ -1196,31 +1125,6 @@ curve1d.BSplineCurve {
     return ret;
   }
 
-  _wrapTouchEvent(e: TouchEvent): WrappedMouseEvent {
-    return {
-      x              : e.touches.length ? e.touches[0].pageX : this.mpos[0],
-      y              : e.touches.length ? e.touches[0].pageY : this.mpos[1],
-      button         : 0,
-      shiftKey       : e.shiftKey,
-      altKey         : e.altKey,
-      ctrlKey        : e.ctrlKey,
-      isTouch        : true,
-      metaKey        : e.metaKey,
-      stopPropagation: () => e.stopPropagation(),
-      preventDefault : () => e.preventDefault(),
-    };
-  }
-
-  _on_touchstart(e: TouchEvent) {
-    this.mpos[0] = e.touches[0].pageX;
-    this.mpos[1] = e.touches[0].pageY;
-
-    const e2 = this._wrapTouchEvent(e);
-
-    this._on_mousemove(e2);
-    this._on_mousedown(e2);
-  }
-
   loadTemplate(templ: number | undefined) {
     if (templ === undefined || !templates[templ as keyof typeof templates]) {
       console.warn("Unknown bspline template", templ);
@@ -1255,22 +1159,6 @@ curve1d.BSplineCurve {
     }
   }
 
-  _on_touchmove(e: TouchEvent) {
-    this.mpos[0] = e.touches[0].pageX;
-    this.mpos[1] = e.touches[0].pageY;
-
-    const e2 = this._wrapTouchEvent(e);
-    this._on_mousemove(e2);
-  }
-
-  _on_touchend(e: TouchEvent) {
-    this._on_mouseup(this._wrapTouchEvent(e));
-  }
-
-  _on_touchcancel(e: TouchEvent) {
-    this._on_touchend(e);
-  }
-
   /** Recomputes the knots, the basis and the cached curve after a change of degree or interpolation. */
   fullUpdate() {
     this.updateKnots();
@@ -1280,11 +1168,12 @@ curve1d.BSplineCurve {
     this.redraw();
   }
 
-  deletePoint() {
+  /** Deletes the point whose id is `eid`, or every selected point when `eid` is undefined. */
+  deletePoint(eid?: number) {
     for (let i = 0; i < this.points.length; i++) {
       const p = this.points[i];
 
-      if (p.flag & CurveFlags.SELECT) {
+      if (eid === undefined ? p.flag & CurveFlags.SELECT : p.eid === eid) {
         this.points.remove(p);
         i--;
       }
@@ -1295,305 +1184,6 @@ curve1d.BSplineCurve {
     this.regen_basis();
     this.recalc = RecalcFlags.ALL;
     this.redraw();
-  }
-
-  makeGUI(
-    container: Container,
-    canvas: HTMLCanvasElement & { g: CanvasRenderingContext2D },
-    drawTransform: [number, [number, number]],
-    datapath?: string,
-    onSourceUpdate?: () => void,
-    toolUndo: () => boolean = () => true
-  ) {
-    const cvs = canvas;
-    const drawTrans = drawTransform;
-    const dpath = datapath;
-    const srcUpdate = onSourceUpdate;
-
-    let start_mpos: Vector2 | undefined;
-    if (this.uidata) {
-      start_mpos = (this.uidata as unknown as BSplineUIData).start_mpos;
-    }
-
-    this.uidata = {
-      start_mpos : new Vector2(start_mpos),
-      transpoints: [],
-
-      dom         : container as unknown as BSplineUIData["dom"],
-      canvas      : cvs,
-      g           : cvs.g,
-      transforming: false,
-      draw_trans  : drawTrans,
-      datapath    : dpath,
-      toolUndo,
-    };
-
-    cvs.addEventListener("touchstart", this.on_touchstart);
-    cvs.addEventListener("touchmove", this.on_touchmove);
-    cvs.addEventListener("touchend", this.on_touchend);
-    cvs.addEventListener("touchcancel", this.on_touchcancel);
-
-    cvs.addEventListener("mousedown", this.on_mousedown);
-    cvs.addEventListener("mousemove", this.on_mousemove);
-    cvs.addEventListener("mouseup", this.on_mouseup);
-    cvs.addEventListener("keydown", this.on_keydown);
-
-    const bstrip = container.row().strip();
-
-    let row: Container;
-
-    const makebutton = (strip: Container, k: string) => {
-      let uiname = k[0] + k.slice(1, k.length).toLowerCase();
-      uiname = uiname.replace(/_/g, " ");
-
-      const icon = strip.iconbutton(-1, uiname, () => {
-        if (dpath) {
-          this.runTool(row.ctx, "curve1d.bspline_load_template", {
-            dataPath: dpath,
-            template: SplineTemplates[k as keyof typeof SplineTemplates],
-          });
-          if (srcUpdate) srcUpdate();
-        } else {
-          this.loadTemplate(SplineTemplates[k as keyof typeof SplineTemplates]);
-        }
-      });
-
-      icon.iconsheet = 0;
-      icon.customIcon = SplineTemplateIcons[k];
-    };
-
-    for (const k in SplineTemplates) {
-      makebutton(bstrip, k);
-    }
-
-    row = container.row();
-
-    const fullUpdate = () => {
-      this.updateKnots();
-      this.update();
-      this.regen_basis();
-      this.recalc = RecalcFlags.ALL;
-      this.redraw();
-    };
-
-    const Icons = (row.constructor as any).getIconEnum() as IconMap;
-
-    const icon = Icons.LARGE_X !== undefined ? Icons.LARGE_X : Icons.TINY_X;
-    if (Icons.LARGE_X === undefined) {
-      console.error("Curve widget expects Icons.LARGE_X icon for delete button.");
-    }
-
-    row.iconbutton(icon, "Delete Point", () => {
-      if (dpath) {
-        this.runTool(row.ctx, "curve1d.bspline_delete_point", {
-          dataPath: dpath,
-        });
-      } else {
-        this.deletePoint();
-      }
-
-      if (srcUpdate) srcUpdate();
-      fullUpdate();
-    });
-
-    row.button("Reset", () => {
-      if (dpath) {
-        this.runTool(row.ctx, "curve1d.reset_bspline", {
-          dataPath: dpath,
-        });
-        if (srcUpdate) srcUpdate();
-      } else {
-        this.reset();
-      }
-    });
-
-    const slider = row.simpleslider(undefined, {
-      name    : "Degree",
-      min     : 1,
-      max     : 7,
-      isInt   : true,
-      callback: (s: { value: number }) => {
-        this.deg = Math.floor(s.value);
-        fullUpdate();
-      },
-    });
-    slider.setValue(this.deg);
-
-    let last_deg = this.deg;
-    slider.updateAfter(() => {
-      if (last_deg !== this.deg) {
-        last_deg = this.deg;
-        slider.setValue(this.deg);
-      }
-    });
-
-    slider.baseUnit = "none";
-    slider.displayUnit = "none";
-
-    row = container.row();
-    const check = row.check(undefined, "Interpolating");
-    check.checked = this.interpolating;
-
-    check.on_change = () => {
-      this.interpolating = check.value;
-      fullUpdate();
-    };
-
-    return this;
-  }
-
-  killGUI(container: unknown, canvas?: unknown) {
-    if (this.uidata !== undefined) {
-      this.uidata = undefined;
-      const cvs = canvas as HTMLCanvasElement;
-
-      cvs.removeEventListener("touchstart", this.on_touchstart);
-      cvs.removeEventListener("touchmove", this.on_touchmove);
-      cvs.removeEventListener("touchend", this.on_touchend);
-      cvs.removeEventListener("touchcancel", this.on_touchcancel);
-
-      cvs.removeEventListener("mousedown", this.on_mousedown);
-      cvs.removeEventListener("mousemove", this.on_mousemove);
-      cvs.removeEventListener("mouseup", this.on_mouseup);
-      cvs.removeEventListener("keydown", this.on_keydown);
-    }
-
-    return this;
-  }
-
-  /** Starts a point drag; `gestureStart` is the curve as the press found it, if the press changed it. */
-  start_transform(_useSelected = true, gestureStart?: Curve1DObject) {
-    if (!this.uidata) return;
-
-    const ui = this.uidata as unknown as BSplineUIData;
-    const dpi = 1.0 / ui.draw_trans[0];
-
-    /* Manually set p.startco to avoid trashing it
-     * if we're proxying another Curve1D.*/
-    for (const p of this.points) {
-      p.startco.load(p.co);
-    }
-
-    const transform_op = new BSplineTransformOp();
-    transform_op.inputs.dataPath.setValue(ui.datapath!);
-    transform_op.inputs.dpi.setValue(dpi);
-    transform_op.gestureStart = gestureStart;
-
-    this.runTool(ui.dom.ctx, transform_op);
-  }
-
-  /**
-   * Runs one of the editor's tools, as no undo step when the widget's tools leave none or when
-   * `step` is false. A point drag's commit is run through here too, so it follows the same rule.
-   */
-  runTool(ctx: unknown, tool: string | ToolOp, inputs: Record<string, unknown> = {}, step = true) {
-    const { api } = ctx as CurveToolContext;
-    const ui = this.uidata as unknown as BSplineUIData | undefined;
-    const undoable = step && (!ui || ui.toolUndo());
-    if (undoable && typeof tool === "string") {
-      api.execTool(ctx, tool, inputs);
-      return;
-    }
-
-    const op = typeof tool === "string" ? api.createTool(ctx, tool, inputs) : tool;
-    if (op instanceof BSplineTransformOp) {
-      op.commit ??= (commitCtx, commitOp) => this.runTool(commitCtx, commitOp);
-    }
-    if (!undoable) {
-      op.undoflag = (op.undoflag ?? 0) | UndoFlags.NO_UNDO;
-    }
-    api.execTool(ctx, op);
-  }
-
-  /** A copy of the curve the editor's datapath names, or undefined with no datapath. */
-  boundCurve(ui: BSplineUIData): Curve1DObject | undefined {
-    if (!ui.datapath) {
-      return undefined;
-    }
-    const curve = ui.dom.ctx.api.getValue(ui.dom.ctx, ui.datapath);
-    return (curve as Curve1DObject | undefined)?.copy();
-  }
-
-  _on_mousedown(e: MouseEvent | WrappedMouseEvent) {
-    if (!this.uidata) return;
-
-    const ui = this.uidata as unknown as BSplineUIData;
-    ui.start_mpos.load(this.transform_mpos(e.x, e.y));
-    this.fastmode = true;
-
-    const mpos = this.transform_mpos(e.x, e.y);
-    const x = mpos[0];
-    const y = mpos[1];
-    this.do_highlight(x, y);
-    // the select and the add are part of the gesture, which commits one step from here (J99)
-    const gestureStart = this.boundCurve(ui);
-
-    if (this.points.highlight !== undefined) {
-      if (!e.shiftKey) {
-        for (let i = 0; i < this.points.length; i++) {
-          this.points[i].flag &= ~CurveFlags.SELECT;
-        }
-
-        this.points.highlight.flag |= CurveFlags.SELECT;
-      } else {
-        this.points.highlight.flag ^= CurveFlags.SELECT;
-      }
-
-      if (ui.datapath) {
-        const state = e.shiftKey ? !(this.points.highlight.flag & CurveFlags.SELECT) : true;
-
-        this.runTool(ui.dom.ctx, "curve1d.bspline_select_point", {
-          dataPath: ui.datapath,
-          state,
-          unique: !e.shiftKey,
-          point : this.points.highlight.eid,
-        });
-      }
-      this.start_transform(true, gestureStart);
-
-      this.updateKnots();
-      this.update();
-      this.redraw();
-    } else {
-      const uidata = this.uidata;
-      const ui = uidata as unknown as BSplineUIData;
-
-      if (ui.datapath) {
-        /*
-         * Note: this may not update this particular curve instance,
-         * that instance however should update this one via the "update"
-         * event.
-         **/
-        const start_mpos = ui.start_mpos;
-        this.runTool(
-          ui.dom.ctx,
-          "curve1d.bspline_add_point",
-          {
-            dataPath: ui.datapath,
-            x       : start_mpos[0],
-            y       : start_mpos[1],
-          },
-          false
-        );
-      } else {
-        this.addFromMouse(ui.start_mpos[0], ui.start_mpos[1]);
-        if (this.parent) {
-          this.parent._fireEvent("update", this.parent);
-        }
-      }
-
-      this.updateKnots();
-      this.update();
-      this.redraw();
-
-      /* Event system may have regenerated this.uidata (from killGUI,
-       * called from the update event handler),
-       * restore the one we started with.
-       */
-
-      this.uidata = uidata;
-      this.start_transform(true, gestureStart);
-    }
   }
 
   load(b: BSplineCurve) {
@@ -1631,7 +1221,6 @@ curve1d.BSplineCurve {
   addFromMouse(x: number, y: number) {
     const p = this.add(x, y);
     p.startco.load(p.co);
-    this.points.highlight = p;
 
     for (const p2 of this.points) {
       p2.flag &= ~CurveFlags.SELECT;
@@ -1641,206 +1230,6 @@ curve1d.BSplineCurve {
     this.updateKnots();
     this.update();
     this.redraw();
-
-    this.points.highlight.flag |= CurveFlags.SELECT;
-  }
-
-  do_highlight(x: number, y: number) {
-    if (!this.uidata) return;
-    const ui = this.uidata as unknown as BSplineUIData;
-    const trans = ui.draw_trans;
-    let mindis = 1e17;
-    let minp: Curve1DPoint | undefined = undefined;
-    const limit = 19 / trans[0];
-    const limitsqr = limit * limit;
-
-    for (let i = 0; i < this.points.length; i++) {
-      const p = this.points[i];
-      const dx = x - p.sco[0];
-      const dy = y - p.sco[1];
-      const dis = dx * dx + dy * dy;
-
-      if (dis < mindis && dis < limitsqr) {
-        mindis = dis;
-        minp = p;
-      }
-    }
-
-    if (this.points.highlight !== minp) {
-      this.points.highlight = minp;
-      this.redraw();
-    }
-  }
-
-  do_transform(x: number, y: number) {
-    if (!this.uidata || !this.parent) return;
-
-    const ui = this.uidata as unknown as BSplineUIData;
-    const off = new Vector2([x, y]).sub(ui.start_mpos);
-
-    const xRange = this.parent.xRange;
-    const yRange = this.parent.yRange;
-
-    for (let i = 0; i < ui.transpoints.length; i++) {
-      const p = ui.transpoints[i];
-      p.co.load(p.startco).add(off);
-
-      p.co[0] = Math.min(Math.max(p.co[0], xRange[0] as number), xRange[1] as number);
-      p.co[1] = Math.min(Math.max(p.co[1], yRange[0] as number), yRange[1] as number);
-    }
-
-    this.updateKnots();
-    this.update();
-    this.redraw();
-  }
-
-  transform_mpos(x: number, y: number): [number, number] {
-    const ui = this.uidata! as unknown as BSplineUIData;
-    const r = ui.canvas.getClientRects()[0];
-    const dpi = devicePixelRatio; //evil module cycle: UIBase.getDPI();
-
-    x -= r.left;
-    y -= r.top;
-
-    x *= dpi;
-    y *= dpi;
-
-    const trans = ui.draw_trans;
-
-    x = x / trans[0] - trans[1][0];
-    y = -y / trans[0] - trans[1][1];
-
-    return [x, y];
-  }
-
-  _on_mousemove(e: MouseEvent | WrappedMouseEvent) {
-    if (!this.uidata) return;
-
-    const ui = this.uidata as unknown as BSplineUIData;
-    if ((e as WrappedMouseEvent).isTouch && ui.transforming) {
-      e.preventDefault();
-    }
-
-    const mpos = this.transform_mpos(e.x, e.y);
-    const x = mpos[0];
-    const y = mpos[1];
-
-    if (ui.transforming) {
-      this.do_transform(x, y);
-      this.evaluate(0.5);
-    } else {
-      this.do_highlight(x, y);
-    }
-  }
-
-  end_transform() {
-    if (this.uidata) {
-      const ui = this.uidata as unknown as BSplineUIData;
-      ui.transforming = false;
-    }
-    this.fastmode = false;
-    this.updateKnots();
-    this.update();
-
-    splineCache.update(this);
-  }
-
-  _on_mouseup(_e: MouseEvent | WrappedMouseEvent) {
-    this.end_transform();
-  }
-
-  _on_keydown(e: KeyboardEvent) {
-    switch (e.keyCode) {
-      case 88: //xkeey
-      case 46: //delete
-        if (this.points.highlight !== undefined) {
-          this.points.remove(this.points.highlight);
-          this.recalc = RecalcFlags.ALL;
-
-          this.points.highlight = undefined;
-          this.updateKnots();
-          this.update();
-
-          if (this._save_hook !== undefined) {
-            this._save_hook();
-          }
-        }
-        break;
-    }
-  }
-
-  draw(canvas: unknown, g: CanvasRenderingContext2D, draw_trans: [number, [number, number]]) {
-    g.save();
-
-    if (this.uidata === undefined) {
-      return;
-    }
-
-    const ui = this.uidata as unknown as BSplineUIData;
-    ui.canvas = canvas as HTMLCanvasElement;
-    ui.g = g;
-    ui.draw_trans = draw_trans;
-
-    g.lineWidth *= 1.5;
-    const strokeStyle = g.strokeStyle;
-
-    for (let ssi = 0; ssi < 1; ssi++) {
-      break; //uncomment to draw basis functions
-
-      const steps = 512;
-      for (let si = 0; si < this.points.length; si++) {
-        g.beginPath();
-
-        let f = 0;
-        const df = 1.0 / (steps - 1);
-        for (let i = 0; i < steps; i++, f += df) {
-          let totbasis = 0;
-
-          for (let j = 0; j < this.points.length; j++) {
-            totbasis += this.basis(f, j);
-          }
-
-          let val = this.basis(f, si);
-
-          if (ssi) val /= totbasis === 0 ? 1 : totbasis;
-          (i === 0 ? g.moveTo : g.lineTo).call(g, f, ssi ? val : val * 0.5);
-        }
-
-        let color;
-        const alpha = this.points[si] === this.points.highlight ? 1.0 : 0.7;
-
-        if (ssi) {
-          color = "rgba(205, 125, 5," + alpha + ")";
-        } else {
-          color = "rgba(25, 145, 45," + alpha + ")";
-        }
-        g.strokeStyle = color;
-        g.stroke();
-      }
-    }
-
-    g.strokeStyle = strokeStyle;
-    g.lineWidth /= 3.0;
-
-    const w = 0.03;
-
-    for (const p of this.points) {
-      g.beginPath();
-
-      if (p === this.points.highlight) {
-        g.fillStyle = "green";
-      } else if (p.flag & CurveFlags.SELECT) {
-        g.fillStyle = "red";
-      } else {
-        g.fillStyle = "orange";
-      }
-
-      g.rect(p.sco[0] - w / 2, p.sco[1] - w / 2, w, w);
-
-      g.fill();
-    }
-
-    g.restore();
   }
 
   loadSTRUCT(reader: StructReader<this>) {

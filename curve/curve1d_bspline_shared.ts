@@ -55,5 +55,6 @@ export interface CurveToolContext {
     execTool(ctx: unknown, tool: unknown, args?: Record<string, unknown>): unknown;
     createTool(ctx: unknown, path: string, args?: Record<string, unknown>): ToolOp;
     getValue(ctx: unknown, path: string): unknown;
+    notifyChange?(path?: string): void;
   };
 }
