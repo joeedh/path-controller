@@ -16,6 +16,7 @@ import { Parser, splitToolPath } from "../toolsys/toolpath_parser";
 import type { ParseToolPathResult } from "../toolsys/toolpath_parser";
 import type { ToolRegistry } from "../toolsys/toolregistry";
 import { notifyPathChange } from "./pathwatch";
+import { fireEnclosingChange } from "./property_structs";
 import { reportRefusal } from "../toolsys/refusal";
 import { activityOn, noteToolSpelling } from "../toolsys/activity";
 import type { DataAPI, DataStruct } from "./controller";
@@ -81,6 +82,20 @@ export interface ResolvePathResult {
   prop?: ToolPropertyTypes;
   subkey?: string | number;
   mass_set?: string;
+  /** The property the path walked into, when it continued past one (see `registerPropertyStruct`). */
+  enclosing?: EnclosingProperty;
+}
+
+/** The property a path continued past, such as the curve in `brush.falloff.active.deg`. */
+export interface EnclosingProperty {
+  dpath: DataPath;
+  prop: ToolProperty;
+  /** The object that holds the property. */
+  owner: unknown;
+  /** The property's value, which the rest of the path walked into. */
+  value: unknown;
+  /** The path up to and including the property, such as `brush.falloff`. */
+  path: string;
 }
 
 /** What a merged toolpath resolves to, and which registry supplied it. */
@@ -431,6 +446,7 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
       // @ts-expect-error TS is resolving the type union'd
       // ToolPropertyTypes.setValue's argument to `never`
       prop.setValue(val);
+      fireEnclosingChange(ctx, res);
       notifyPathChange(path);
       return;
     }
@@ -506,6 +522,7 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
       prop._fire("change", res.obj[res.key], old);
     }
 
+    fireEnclosingChange(ctx, res);
     notifyPathChange(path);
   }
 

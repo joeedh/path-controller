@@ -3,6 +3,8 @@ import { ToolProperty, PropTypes } from "../toolsys/toolprop";
 import * as nstructjs from "../util/nstructjs";
 
 import "./curve1d_all";
+// lets a path continue past a curve property into the curve
+import "./curve1d_api";
 
 export class Curve1DProperty extends ToolProperty<Curve1D, PropTypes["CURVE"]> {
   static PROP_TYPE_ID = PropTypes.CURVE;

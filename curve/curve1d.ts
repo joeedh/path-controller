@@ -83,6 +83,11 @@ export class Curve1D {
     this.setGenerator("bspline");
   }
 
+  /** The active curve type, which the datapath `active` names. */
+  get active(): CurveTypeData {
+    return this.generators.active;
+  }
+
   get generatorType(): string | undefined {
     return this.generators.active ? this.generators.active.type : undefined;
   }

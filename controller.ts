@@ -13,6 +13,7 @@ export * from "./curve/curve1d_all";
 export { Curve1D } from "./curve/curve1d";
 export * from "./curve/curve1d_base";
 export * from "./curve/curve1d_toolprop";
+export { defineCurve1DAPI } from "./curve/curve1d_api";
 
 import * as eventgraph from "./dag/eventdag";
 export { eventgraph };

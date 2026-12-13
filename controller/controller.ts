@@ -70,6 +70,8 @@ import {
   PathWatchCallback,
   notifyPathChange,
 } from "./pathwatch";
+import { propertyStructOf } from "./property_structs";
+import type { EnclosingProperty } from "./controller_abstract";
 
 declare global {
   interface SymbolConstructor {
@@ -724,6 +726,14 @@ export class DataAPI<CTX extends ContextLike = ContextLike> extends ModelInterfa
     this.structs = [];
   }
 
+  /**
+   * The struct a path continues into past a property of `propType` (see
+   * `registerPropertyStruct`), built on this api the first time it is asked for.
+   */
+  propertyStruct(propType: number): DataStruct | undefined {
+    return propertyStructOf(this as unknown as DataAPI, propType);
+  }
+
   static toolRegistered(cls: any) {
     return ToolOp.isRegistered(cls);
     //let key = toolkey(cls);
@@ -1278,6 +1288,7 @@ An example of a more complicated expression might be:
     let lastkey: string | number | undefined;
     let prop: ToolPropertyTypes | undefined;
     let lastdpath: DataPath | undefined;
+    let enclosing: EnclosingProperty | undefined;
 
     function p_key() {
       const t = p.peeknext()!;
@@ -1476,6 +1487,24 @@ An example of a more complicated expression might be:
 
       if (t.type === "DOT") {
         p.next();
+
+        // the path walks into a property whose value has a struct of its own (a curve); with no
+        // value there it resolves no further, as before
+        const sub =
+          prop !== undefined && dpath.type === DataTypes.PROP && obj !== undefined && obj !== null
+            ? this.propertyStruct((prop as ToolProperty).type)
+            : undefined;
+        if (sub !== undefined) {
+          enclosing = {
+            dpath,
+            prop : prop as ToolProperty,
+            owner: lastobj,
+            value: obj,
+            path : inpath.slice(0, t.lexpos).trim(),
+          };
+          dstruct = sub;
+          prop = undefined;
+        }
       } else if (
         t.type === "EQUALS" &&
         prop !== undefined &&
@@ -1657,6 +1686,7 @@ An example of a more complicated expression might be:
       dstruct: dstruct!,
       prop,
       subkey,
+      ...(enclosing === undefined ? {} : { enclosing }),
     };
   }
 

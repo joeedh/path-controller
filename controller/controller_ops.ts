@@ -12,6 +12,8 @@ import {
 
 import * as util from "../util/util";
 import { ContextLike } from "./controller_abstract";
+import { fireEnclosingChange } from "./property_structs";
+import { notifyPathChange } from "./pathwatch";
 
 type DataPathSetInputs = {
   dataPath: StringProperty;
@@ -282,38 +284,40 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
     for (const path in this._undo) {
       const rdef = ctx.api.resolvePath(ctx, path);
 
-      if (rdef !== undefined && (rdef.prop?.type ?? 0) & (PropTypes.ENUM | PropTypes.FLAG)) {
+      // a bit or item of an enum is written here, and a whole value through setValue below,
+      // which honours a custom setter and notifies
+      if (rdef?.subkey && (rdef.prop?.type ?? 0) & (PropTypes.ENUM | PropTypes.FLAG)) {
         const old = (rdef.obj as Record<string, unknown>)[rdef.key as string];
+        let key: unknown = rdef.subkey;
+        const prop = rdef.prop as unknown as EnumProperty | FlagProperty;
 
-        if (rdef.subkey) {
-          let key: unknown = rdef.subkey;
-          const prop = rdef.prop as unknown as EnumProperty | FlagProperty;
+        if (typeof key !== "number") {
+          key = prop.values[key as string];
+        }
 
-          if (typeof key !== "number") {
-            key = prop.values[key as string];
-          }
-
-          if (prop.type === PropTypes.FLAG) {
-            if (this._undo![path]) {
-              rdef.obj[rdef.key as string] |= key as number;
-            } else {
-              rdef.obj[rdef.key as string] &= ~(key as number);
-            }
+        if (prop.type === PropTypes.FLAG) {
+          if (this._undo![path]) {
+            rdef.obj[rdef.key as string] |= key as number;
           } else {
-            rdef.obj[rdef.key as string] = key;
+            rdef.obj[rdef.key as string] &= ~(key as number);
           }
         } else {
-          rdef.obj[rdef.key as string] = this._undo![path];
+          rdef.obj[rdef.key as string] = key;
         }
 
         const rprop = rdef.prop as ToolProperty;
 
-        using execCtx = rprop.execWithContext();
-        execCtx.dataref = rdef.obj;
-        execCtx.datapath = path;
-        execCtx.ctx = ctx;
+        {
+          using execCtx = rprop.execWithContext();
+          execCtx.dataref = rdef.obj;
+          execCtx.datapath = path;
+          execCtx.ctx = ctx;
 
-        rprop._fire("change", (rdef.obj as Record<string, unknown>)[rdef.key as string], old);
+          rprop._fire("change", (rdef.obj as Record<string, unknown>)[rdef.key as string], old);
+        }
+
+        fireEnclosingChange(ctx, rdef);
+        notifyPathChange(path);
       } else {
         try {
           ctx.api.setValue(ctx, path, this._undo![path]);

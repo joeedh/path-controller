@@ -1829,6 +1829,15 @@ curve1d.BSplineCurve {
     this._on_touchend(e);
   }
 
+  /** Recomputes the knots, the basis and the cached curve after a change of degree or interpolation. */
+  fullUpdate() {
+    this.updateKnots();
+    this.update();
+    this.regen_basis();
+    this.recalc = RecalcFlags.ALL;
+    this.redraw();
+  }
+
   deletePoint() {
     for (let i = 0; i < this.points.length; i++) {
       const p = this.points[i];

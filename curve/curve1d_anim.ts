@@ -71,6 +71,9 @@ curve1d.SimpleCurveBase {
 `
   );
 
+  /** The min and max of a param that is a check, in `define().params`. */
+  static readonly BOOL_FLAG = BOOL_FLAG;
+
   declare ["constructor"]: SimpleCurveConstructor;
 
   params: Record<string, number>;
