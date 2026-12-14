@@ -132,6 +132,7 @@ export class EnumPropertyBase<
       _iconmap        : array(EnumKeyPair) | this._saveMap(this.iconmap) ;
       _iconmap2       : array(EnumKeyPair) | this._saveMap(this.iconmap2) ;
       _descriptions   : array(EnumKeyPair) | this._saveMap(this.descriptions) ;
+      _given          : array(string)      | Array.from(this.givenDescriptions) ;
     }
   `
   );
@@ -146,6 +147,8 @@ export class EnumPropertyBase<
   ui_value_names: { [k: string]: string };
   /** Maps keys to descriptions */
   descriptions: { [k: string]: string };
+  /** The keys whose description the app gave; the rest hold a name made from the key. */
+  givenDescriptions: Set<string>;
   /** Maps keys to icons */
   iconmap: { [k: string]: number };
   /** Maps keys to pressed icons */
@@ -158,6 +161,7 @@ export class EnumPropertyBase<
   _iconmap?: EnumKeyPair[];
   _iconmap2?: EnumKeyPair[];
   _descriptions?: EnumKeyPair[];
+  _given?: string[];
   data_is_int?: boolean;
 
   constructor(
@@ -177,6 +181,7 @@ export class EnumPropertyBase<
     this.keys = {} as typeof this.keys;
     this.ui_value_names = {} as typeof this.ui_value_names;
     this.descriptions = {} as typeof this.descriptions;
+    this.givenDescriptions = new Set();
     this.iconmap = {} as typeof this.iconmap;
     this.iconmap2 = {} as typeof this.iconmap2;
 
@@ -253,6 +258,7 @@ export class EnumPropertyBase<
     enumdef_or_prop: EnumPropertyBase<TYPE, string | number> | Record<string, number | string>
   ): this {
     const descriptions = this.descriptions;
+    const given = this.givenDescriptions;
     const ui_value_names = this.ui_value_names;
 
     this.values = {} as typeof this.values;
@@ -282,7 +288,9 @@ export class EnumPropertyBase<
 
       this.ui_value_names = Object.assign({}, prop.ui_value_names);
       this.descriptions = Object.assign({}, prop.descriptions);
+      this.givenDescriptions = new Set(prop.givenDescriptions);
     } else {
+      this.givenDescriptions = new Set();
       for (const k in this.values) {
         if (k in ui_value_names) {
           this.ui_value_names[k] = ui_value_names[k];
@@ -292,6 +300,9 @@ export class EnumPropertyBase<
 
         if (k in descriptions) {
           this.descriptions[k] = descriptions[k];
+          if (given.has(k)) {
+            this.givenDescriptions.add(k);
+          }
         } else {
           this.descriptions[k] = ToolProperty.makeUIName(k);
         }
@@ -335,9 +346,15 @@ export class EnumPropertyBase<
   addDescriptions(map: DescriptionMap): this {
     for (const k in map) {
       this.descriptions[k] = map[k];
+      this.givenDescriptions.add(k);
     }
 
     return this;
+  }
+
+  /** Whether the app gave `key` a description, rather than leaving the name made from the key. */
+  hasDescription(key: string): boolean {
+    return this.givenDescriptions.has(key);
   }
 
   addIcons2(iconmap2: IconMap): this {
@@ -381,6 +398,7 @@ export class EnumPropertyBase<
     ep.iconmap = this.iconmap;
     ep.iconmap2 = this.iconmap2;
     ep.descriptions = this.descriptions;
+    ep.givenDescriptions = this.givenDescriptions;
   }
 
   copy(): this {
@@ -422,6 +440,18 @@ export class EnumPropertyBase<
     this.iconmap = EnumKeyPair.loadMap(this._iconmap) as Record<string, number>;
     this.iconmap2 = EnumKeyPair.loadMap(this._iconmap2) as Record<string, number>;
     this.descriptions = EnumKeyPair.loadMap(this._descriptions) as Record<string, string>;
+    if (this._given !== undefined) {
+      this.givenDescriptions = new Set(this._given);
+      delete this._given;
+    } else {
+      // a file saved before the marks were kept: a description the same as the name made from
+      // its key is taken as filled
+      this.givenDescriptions = new Set(
+        Object.keys(this.descriptions).filter(
+          (k) => this.descriptions[k] !== ToolProperty.makeUIName(k)
+        )
+      );
+    }
 
     if (this.data_is_int) {
       this.data = parseInt(this.data as unknown as string) as unknown as VALUE;
