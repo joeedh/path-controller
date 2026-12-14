@@ -276,8 +276,9 @@ export class FloatPropertyBase<
     this,
     `
     FloatPropertyBase {
-      decimalPlaces : int;
-      data          : float;
+      decimalPlaces    : int;
+      data             : float;
+      decimalPlacesSet : bool;
     }`
   );
 
@@ -298,14 +299,22 @@ export class FloatPropertyBase<
     this.decimalPlaces = 4;
   }
 
+  /**
+   * Whether `setDecimalPlaces` was called. A slider rounds what it writes only then, so a
+   * property left at the default keeps every digit a drag gives it.
+   */
+  decimalPlacesSet = false;
+
   setDecimalPlaces(n: number): this {
     this.decimalPlaces = n;
+    this.decimalPlacesSet = true;
     return this;
   }
 
   copyTo(b: this): void {
     super.copyTo(b);
     (b as FloatPropertyBase<T>).data = this.data;
+    (b as FloatPropertyBase<T>).decimalPlacesSet = this.decimalPlacesSet;
   }
 
   setValue(val?: T | number | null): void {
@@ -323,6 +332,7 @@ export class FloatPropertyBase<
 
     json.data = this.data;
     json.decimalPlaces = this.decimalPlaces;
+    json.decimalPlacesSet = this.decimalPlacesSet;
 
     return json;
   }
@@ -332,6 +342,10 @@ export class FloatPropertyBase<
 
     this.data = ((obj.data as number) || (this.data as number)) as T;
     this.decimalPlaces = (obj.decimalPlaces as number) || this.decimalPlaces;
+    // JSON saved before the flag existed keeps the property's own
+    if (typeof obj.decimalPlacesSet === "boolean") {
+      this.decimalPlacesSet = obj.decimalPlacesSet;
+    }
 
     return this;
   }
