@@ -147,7 +147,11 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
         value = value2;
       }
     } else {
-      (tool.inputs as Record<string, unknown>).prop = prop.copy();
+      const copy = prop.copy();
+      // the app's change callbacks belong to the model's property, which the write reaches
+      // through the api; the copy firing them too was a stray extra call (J64)
+      delete copy.callbacks.change;
+      (tool.inputs as Record<string, unknown>).prop = copy;
     }
 
     tool.inputs.dataPath.setValue(datapath);
