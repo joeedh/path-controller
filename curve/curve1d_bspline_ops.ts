@@ -1,4 +1,4 @@
-import { ToolOp, PropertySlots, UndoFlags } from "../toolsys/toolop";
+import { ToolOp, PropertySlots, UndoFlags, type CanRunResult } from "../toolsys/toolop";
 import {
   BoolProperty,
   EnumProperty,
@@ -7,6 +7,7 @@ import {
   StringProperty,
   Vec2Property,
 } from "../toolsys/toolprop";
+import { PropFlags } from "../toolsys/toolprop_abstract";
 import { Vector2 } from "../util/vectormath";
 import type { ContextLike } from "../controller/controller_abstract";
 import type { DataAPI } from "../controller/controller";
@@ -28,6 +29,24 @@ function notifyCurve(ctx: unknown, path: string | undefined) {
   }
 }
 
+/** Whether the curve at `path` is read-only, or lies under a read-only property. */
+function curveIsReadOnly(ctx: unknown, path: string | undefined): boolean {
+  if (!path) {
+    return false;
+  }
+  const api = (ctx as CurveToolContext).api as unknown as DataAPI;
+  const rdef = api.resolvePath(ctx as never, path);
+  const flag = (rdef?.prop?.flag ?? 0) | (rdef?.enclosing?.prop.flag ?? 0);
+  return (flag & PropFlags.READ_ONLY) !== 0;
+}
+
+/** Refuses a curve tool whose curve is read-only, since every curve tool changes it in place. */
+function curveToolCanRun(ctx: ContextLike, toolop?: ToolOp): CanRunResult {
+  const inputs = toolop?.inputs as { dataPath?: StringProperty } | undefined;
+  const path = inputs?.dataPath?.getValue();
+  return curveIsReadOnly(ctx, path) ? { reason: "The curve is read-only" } : true;
+}
+
 export class Curve1dBSplineOpBase<
   Inputs extends PropertySlots = {},
   Outputs extends PropertySlots = {},
@@ -43,6 +62,15 @@ export class Curve1dBSplineOpBase<
   }
 
   _undo: Curve1DObject | undefined = undefined;
+
+  static override canRun(ctx: ContextLike, toolop?: ToolOp): CanRunResult {
+    return curveToolCanRun(ctx, toolop);
+  }
+
+  /** The curve the tool edits, or undefined when it is read-only, which `exec` checks again. */
+  editableCurve(ctx: CTX): Curve1DObject | undefined {
+    return curveIsReadOnly(ctx, this.getInputs().dataPath) ? undefined : this.getCurve1d(ctx);
+  }
 
   undoPre(ctx: CTX) {
     const curve1d = this.getCurve1d(ctx);
@@ -100,7 +128,7 @@ export class Curve1dBSplineResetOp<
   }
 
   exec(ctx: CTX) {
-    const curve1d = this.getCurve1d(ctx);
+    const curve1d = this.editableCurve(ctx);
     if (curve1d) {
       curve1d.generators.active.reset();
     }
@@ -131,7 +159,7 @@ export class Curve1dBSplineLoadTemplOp<
   }
 
   exec(ctx: CTX) {
-    const curve1d = this.getCurve1d(ctx);
+    const curve1d = this.editableCurve(ctx);
     const { template } = this.getInputs();
 
     if (curve1d) {
@@ -159,7 +187,7 @@ export class Curve1dBSplineDeleteOp<
   }
 
   exec(ctx: CTX) {
-    const curve1d = this.getCurve1d(ctx);
+    const curve1d = this.editableCurve(ctx);
     if (curve1d) {
       const { point } = this.getInputs();
       curve1d.generators.active.deletePoint(point !== undefined && point >= 0 ? point : undefined);
@@ -197,7 +225,7 @@ export class Curve1dBSplineSelectOp<
   }
 
   exec(ctx: CTX) {
-    const curve1d = this.getCurve1d(ctx);
+    const curve1d = this.editableCurve(ctx);
 
     if (curve1d) {
       const bspline = curve1d.generators.active;
@@ -246,7 +274,7 @@ export class Curve1dBSplineAddOp<
   }
 
   exec(ctx: CTX) {
-    const curve1d = this.getCurve1d(ctx);
+    const curve1d = this.editableCurve(ctx);
 
     if (curve1d) {
       const { x, y } = this.getInputs();
@@ -290,7 +318,7 @@ class Curve1dBSplineCommitOp<CTX extends ContextLike = ContextLike> extends Curv
   }
 
   exec(ctx: CTX) {
-    const curve1d = this.getCurve1d(ctx);
+    const curve1d = this.editableCurve(ctx);
     if (curve1d && this.result && !this.applied) {
       curve1d.load(this.result);
     }
@@ -344,6 +372,10 @@ export class BSplineTransformOp<CTX extends ContextLike> extends ToolOp<
       undoflag: UndoFlags.NO_UNDO,
       outputs : {},
     };
+  }
+
+  static override canRun(ctx: ContextLike, toolop?: ToolOp): CanRunResult {
+    return curveToolCanRun(ctx, toolop);
   }
 
   storePoints(ctx: CTX): Curve1DPoint[] {
@@ -520,7 +552,10 @@ export class BSplineTransformOp<CTX extends ContextLike> extends ToolOp<
   }
 
   exec(ctx: CTX) {
-    const curve1d = this.getCurve1d(ctx);
+    // checked again here, since the drag runs exec at each move
+    const curve1d = curveIsReadOnly(ctx, this.getInputs().dataPath)
+      ? undefined
+      : this.getCurve1d(ctx);
     if (!curve1d) {
       return;
     }
