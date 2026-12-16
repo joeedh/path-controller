@@ -703,7 +703,7 @@ class ToolDefaultsView {
 export type ToolDefaults = ToolDefaultsView;
 
 export class DataAPI<CTX extends ContextLike = ContextLike> extends ModelInterface {
-  rootContextStruct: DataStruct | undefined;
+  private _rootContextStruct: DataStruct | undefined;
 
   private _toolDefaults: ToolDefaultsView | undefined;
 
@@ -728,13 +728,23 @@ export class DataAPI<CTX extends ContextLike = ContextLike> extends ModelInterfa
   constructor() {
     super();
 
-    this.rootContextStruct = undefined;
     this.structs = [];
   }
 
+  /** The struct paths start at. Setting one that has a mounted model's prefix as a member throws. */
+  get rootContextStruct(): DataStruct | undefined {
+    return this._rootContextStruct;
+  }
+
+  set rootContextStruct(sdef: DataStruct | undefined) {
+    this._mounts.checkRoot(sdef);
+    this._rootContextStruct = sdef;
+  }
+
   /**
-   * Sends the paths `prefix` and `prefix.…` to `model`. Throws when the prefix is taken. Returns
-   * the function that takes the model out again.
+   * Sends the paths `prefix` and `prefix.…` to `model`. Throws when the prefix is taken. A member
+   * added to the root struct later under that name is hidden by the model. Returns the function
+   * that takes the model out again.
    */
   mountModel(prefix: string, model: PathModel<CTX>): () => void {
     return this._mounts.mount(prefix, model, this.rootContextStruct);
@@ -746,6 +756,9 @@ export class DataAPI<CTX extends ContextLike = ContextLike> extends ModelInterfa
   }
 
   getValue<T = unknown>(ctx: CTX, path: string, rootStruct?: T): T | undefined {
+    if (typeof ctx === "string") {
+      throw new Error("You forgot to pass context to getValue");
+    }
     const mounted = rootStruct === undefined ? this.modelOf(path) : undefined;
     if (mounted === undefined) {
       return super.getValue(ctx, path, rootStruct);

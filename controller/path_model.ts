@@ -10,7 +10,7 @@ import { notifyPathChange } from "./pathwatch";
 import type { DataStruct } from "./controller";
 import type { ContextLike, ResolvePathResult } from "./controller_abstract";
 
-/** What a model says of one path. */
+/** Describes one of a model's paths. */
 export interface ModelPathInfo {
   /** May be kept and returned again, but widgets may call `setValue` on it. */
   prop: ToolProperty;
@@ -18,7 +18,7 @@ export interface ModelPathInfo {
   subkey?: string | number;
 }
 
-/** A data model outside the DataAPI's structs. Paths are its own, without the mount's prefix. */
+/** Answers paths from outside the DataAPI's structs. It gets them without the mount's prefix. */
 export interface PathModel<CTX = ContextLike> {
   /** Returns undefined, or throws a DataPathError that says why, when there is no such path. */
   describe(ctx: CTX, path: string): ModelPathInfo | undefined;
@@ -46,13 +46,13 @@ export interface PathModel<CTX = ContextLike> {
   parseNumber?(ctx: CTX, path: string, text: string): number | undefined;
 }
 
-/** The model that answers a path, and the path as that model knows it. */
+/** Pairs the model that answers a path with the path as that model knows it. */
 export interface MountedPath<CTX = ContextLike> {
   model: PathModel<CTX>;
   path: string;
 }
 
-/** The DataPathError a widget takes as a refusal. Any other error is kept as its cause. */
+/** Returns a DataPathError, which a widget takes as a refusal. Keeps any other error as its cause. */
 function asDataPathError(error: unknown): DataPathError {
   if (error instanceof DataPathError) {
     return error;
@@ -61,7 +61,7 @@ function asDataPathError(error: unknown): DataPathError {
   return new DataPathError(message, { cause: error });
 }
 
-/** The name a path ends in, without its selector. */
+/** Returns the name a path ends in, without its selector. */
 function lastName(path: string): string {
   return path
     .replace(/\[[^\]]*\]$/, "")
@@ -69,7 +69,7 @@ function lastName(path: string): string {
     .pop()!;
 }
 
-/** One DataAPI's mounted models, by prefix. */
+/** Keeps one DataAPI's mounted models by prefix. */
 export class ModelMounts<CTX extends ContextLike> {
   private readonly models = new Map<string, PathModel<CTX>>();
 
@@ -80,9 +80,7 @@ export class ModelMounts<CTX extends ContextLike> {
     if (this.models.has(prefix)) {
       throw new Error(`a model is already mounted at "${prefix}"`);
     }
-    if (root !== undefined && Object.hasOwn(root.pathmap, prefix)) {
-      throw new Error(`"${prefix}" is a member of the root struct`);
-    }
+    this.checkPrefix(prefix, root);
 
     this.models.set(prefix, model);
     notifyPathChange();
@@ -95,6 +93,19 @@ export class ModelMounts<CTX extends ContextLike> {
         notifyPathChange();
       }
     };
+  }
+
+  /** Throws when `root` has a member that a mounted model would hide. */
+  checkRoot(root: DataStruct | undefined): void {
+    for (const prefix of this.models.keys()) {
+      this.checkPrefix(prefix, root);
+    }
+  }
+
+  private checkPrefix(prefix: string, root: DataStruct | undefined): void {
+    if (root !== undefined && Object.hasOwn(root.pathmap, prefix)) {
+      throw new Error(`"${prefix}" is a member of the root struct`);
+    }
   }
 
   find(path: string): MountedPath<CTX> | undefined {
@@ -165,7 +176,7 @@ export class ModelMounts<CTX extends ContextLike> {
       if (info.prop.flag & PropFlags.READ_ONLY) {
         throw new DataPathError("Tried to set read only property");
       }
-      // a row of enum buttons sends this for the button that goes off
+      // a key takes a truth value, and false says only that a button went off, as on a struct path
       if (info.prop.type === PropTypes.ENUM && info.subkey !== undefined && !value) {
         return false;
       }
