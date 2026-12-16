@@ -58,3 +58,4 @@ export * from "./util/solver";
 export * from "./util/simple_events";
 
 export { binomial } from "./curve/curve1d_bspline";
+export type { ModelPathInfo, MountedPath, PathModel } from "./controller/path_model";
