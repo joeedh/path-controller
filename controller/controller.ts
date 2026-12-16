@@ -70,6 +70,8 @@ import {
   PathWatchCallback,
   notifyPathChange,
 } from "./pathwatch";
+import { ModelMounts } from "./path_model";
+import type { MountedPath, PathModel } from "./path_model";
 import { propertyStructOf } from "./property_structs";
 import type { EnclosingProperty } from "./controller_abstract";
 
@@ -719,11 +721,46 @@ export class DataAPI<CTX extends ContextLike = ContextLike> extends ModelInterfa
   /** Message from the most recent failed resolvePath (incl. "did you mean" hints). */
   lastResolveError: string | undefined = undefined;
 
+  private readonly _mounts = new ModelMounts<CTX>();
+  /** What a mounted path's resolve result names as its struct. */
+  private readonly _mountedStruct = new DataStruct(undefined, "MountedModel");
+
   constructor() {
     super();
 
     this.rootContextStruct = undefined;
     this.structs = [];
+  }
+
+  /**
+   * Sends the paths `prefix` and `prefix.…` to `model`. Throws when the prefix is taken. Returns
+   * the function that takes the model out again.
+   */
+  mountModel(prefix: string, model: PathModel<CTX>): () => void {
+    return this._mounts.mount(prefix, model, this.rootContextStruct);
+  }
+
+  /** The mounted model that answers `path`, and the path as that model knows it. */
+  modelOf(path: string): MountedPath<CTX> | undefined {
+    return this._mounts.find(path);
+  }
+
+  getValue<T = unknown>(ctx: CTX, path: string, rootStruct?: T): T | undefined {
+    const mounted = rootStruct === undefined ? this.modelOf(path) : undefined;
+    if (mounted === undefined) {
+      return super.getValue(ctx, path, rootStruct);
+    }
+    return this._mounts.getValue(ctx, mounted) as T | undefined;
+  }
+
+  /** `run` names the user action the write belongs to. Only a mounted model hears it. */
+  setValue<T = unknown>(ctx: CTX, path: string, val: T, rootStruct?: unknown, run?: string): void {
+    const mounted = rootStruct === undefined ? this.modelOf(path) : undefined;
+    if (mounted === undefined) {
+      super.setValue(ctx, path, val, rootStruct);
+    } else if (this._mounts.setValue(ctx, mounted, val, run)) {
+      notifyPathChange(path);
+    }
   }
 
   /**
@@ -1204,9 +1241,12 @@ An example of a more complicated expression might be:
     }
 
     this.lastResolveError = undefined;
+    const mounted = dstruct === undefined ? this.modelOf(inpath) : undefined;
 
     try {
-      ret = this.resolvePath_intern(ctx, inpath, ignoreExistence, parser, dstruct);
+      ret = mounted
+        ? this._mounts.resolve(ctx, mounted, this._mountedStruct)
+        : this.resolvePath_intern(ctx, inpath, ignoreExistence, parser, dstruct);
     } catch (error) {
       //throw new DataPathError("bad path " + path);
       if (error instanceof DataPathError) {
