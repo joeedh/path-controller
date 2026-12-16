@@ -124,7 +124,12 @@ export class ModelMounts<CTX extends ContextLike> {
 
   /** Builds what `resolvePath` returns. Throws a DataPathError when there is no such path. */
   resolve(ctx: CTX, { model, path }: MountedPath<CTX>, dstruct: DataStruct): ResolvePathResult {
-    const info = model.describe(ctx, path);
+    let info: ModelPathInfo | undefined;
+    try {
+      info = model.describe(ctx, path);
+    } catch (error) {
+      throw asDataPathError(error);
+    }
     if (info === undefined) {
       throw new DataPathError(`the model has no path "${path}"`);
     }
