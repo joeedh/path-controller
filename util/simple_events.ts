@@ -7,6 +7,7 @@ import { logRefusal } from "../toolsys/refusal_default";
 import type { ToolRefusedError } from "../toolsys/toolop";
 import { activityOn, clearToolRoute, countHandler, setToolRoute } from "../toolsys/activity";
 import { noteFollowedInputMoved } from "../controller/notify_gen";
+import { extraPointerListeners, releaseExtraPointers, type ExtraPointers } from "./extra_pointers";
 
 declare global {
   // @ts-ignore XXX
@@ -32,6 +33,8 @@ export interface ModalState {
     pointerId: number;
     [key: string]: unknown;
   };
+  /** The other pointers a pointer-mode modal claimed (see `on_extrapointerdown`). */
+  extra?: ExtraPointers;
 }
 
 export const modalstack: ModalState[] = [];
@@ -500,14 +503,20 @@ function requestCancel(state: ModalState, e: Event): void {
   cancel.run(e);
 }
 
+/**
+ * Pushes a modal that follows one pointer, captured to `elem`. Only that pointer reaches the
+ * handler set's `on_pointer*`. Another pointer's press goes first to `on_extrapointerdown`, which
+ * claims it by returning true; `extraPointerIds` are pointers claimed already, by a hand-over.
+ */
 export function pushPointerModal(
   obj: Record<string, unknown>,
   elem?: Element,
   pointerId?: number,
   autoStopPropagation = true,
-  pointerType?: string
+  pointerType?: string,
+  extraPointerIds?: readonly number[]
 ): ModalState {
-  return pushModalLight(obj, autoStopPropagation, elem, pointerId, pointerType);
+  return pushModalLight(obj, autoStopPropagation, elem, pointerId, pointerType, extraPointerIds);
 }
 
 export function pushModalLight(
@@ -515,7 +524,8 @@ export function pushModalLight(
   autoStopPropagation: boolean = true,
   elem?: Element,
   pointerId?: number,
-  pointerType?: string
+  pointerType?: string,
+  extraPointerIds?: readonly number[]
 ): ModalState {
   let keys: Set<string>;
 
@@ -796,14 +806,16 @@ export function pushModalLight(
       const k2 = "on_" + k;
 
       ret.pointer![k] = function (e: Event): void {
-        if ((e as PointerEvent).pointerId === pointerId) {
+        const own = (e as PointerEvent).pointerId === pointerId;
+        if (own) {
           cancel.pointerType = (e as PointerEvent).pointerType;
           if (k === "pointerup") {
             cancel.released = true;
           }
         }
 
-        if (obj[k2] !== undefined) {
+        // another pointer reaches the set only through on_extrapointer*
+        if (own && obj[k2] !== undefined) {
           const result: unknown = (obj[k2] as Function)(e);
           if (activityOn) {
             countHandler(result);
@@ -834,12 +846,39 @@ export function pushModalLight(
       }
     }
 
+    const extra: ExtraPointers = (ret.extra = { ids: new Set(), keepCapture: false });
+    const extraListeners = extraPointerListeners(
+      obj,
+      elem,
+      pointerId,
+      extra,
+      () => modalstack[modalstack.length - 1] === ret
+    );
+    for (const [k, listener] of Object.entries(extraListeners)) {
+      ret.handlers["extra:" + k] = listener;
+      window.addEventListener(k, listener, listener.settings);
+    }
+    for (const id of extraPointerIds ?? []) {
+      extra.ids.add(id);
+      try {
+        elem.setPointerCapture(id);
+      } catch {
+        // lifted during the hand-over; its release has already ended the gap
+      }
+    }
+
     try {
       elem.setPointerCapture(pointerId);
     } catch (error) {
       util.print_stack(error as Error);
 
       consolelog("attempting fallback");
+
+      // the pointers a hand-over claimed would stay captured once the pointer state is gone
+      if (ret.extra) {
+        ret.extra.keepCapture = false;
+        releaseExtraPointers(elem, ret.extra);
+      }
 
       for (const k in ret.pointer) {
         if (k !== "elem" && k !== "pointerId") {
@@ -901,8 +940,8 @@ export function popModalLight(state: ModalState | undefined): void {
   }
 
   for (const k in state.handlers) {
-    //console.log(k);
-    window.removeEventListener(k, state.handlers[k], state.handlers[k].settings);
+    const type = k.startsWith("extra:") ? k.slice(6) : k;
+    window.removeEventListener(type, state.handlers[k], state.handlers[k].settings);
   }
 
   state.handlers = {};
@@ -920,10 +959,16 @@ export function popModalLight(state: ModalState | undefined): void {
   if (state.pointer) {
     const elem = state.pointer.elem;
 
-    try {
-      elem.releasePointerCapture(state.pointer.pointerId);
-    } catch (error) {
-      util.print_stack(error as Error);
+    // a hand-over leaves the pointers captured for the op it starts next
+    if (!state.extra?.keepCapture) {
+      try {
+        elem.releasePointerCapture(state.pointer.pointerId);
+      } catch (error) {
+        util.print_stack(error as Error);
+      }
+    }
+    if (state.extra) {
+      releaseExtraPointers(elem, state.extra);
     }
 
     for (const k in state.pointer) {

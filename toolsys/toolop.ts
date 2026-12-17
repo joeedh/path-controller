@@ -377,6 +377,8 @@ export class ToolOp<
   _pointerId: number | undefined;
   /** The starting pointer's type, so a palm's touchcancel does not end a pen's modal. */
   _pointerType?: string;
+  /** Pointers claimed already as the op starts, set by `ToolStack.handOver`. */
+  _extraPointerIds?: readonly number[];
   _overdraw:
     | (HTMLElement & {
         start(screen: unknown): void;
@@ -1017,7 +1019,12 @@ export class ToolOp<
       modalstack.push(this as unknown as ToolOp);
 
       if (this._pointerId !== undefined) {
-        super.pushPointerModal(ctx.screen!, this._pointerId, this._pointerType);
+        super.pushPointerModal(
+          ctx.screen!,
+          this._pointerId,
+          this._pointerType,
+          this._extraPointerIds
+        );
       } else {
         super.pushModal(ctx.screen!);
       }

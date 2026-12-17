@@ -14,6 +14,13 @@ import { IToolOpConstructor, ToolOp } from "./toolop";
 import type { Refusal } from "./toolop";
 import { ContextLike, ToolOpAny } from "../controller/controller_abstract";
 import { noteFollowedInputMoved } from "../controller/notify_gen";
+import type { ModalState } from "../util/simple_events";
+import {
+  keepModalPointers,
+  releasePointers,
+  watchPointers,
+  type HandedPointer,
+} from "../util/extra_pointers";
 import {
   activityOn,
   lockBegin,
@@ -667,6 +674,54 @@ export class ToolStack<
         this.push(item as this[0]);
       }
     }
+  }
+
+  /**
+   * Ends the modal op `from` as cancelled and starts `next` with its pointers: `pointers[0]` is
+   * `next`'s own and the rest are claimed for it already. The pointers stay captured through the
+   * gap, and `next` starts once the cancel's undo has run, from the pointers' latest positions.
+   * A pointer lifted before `next` holds them ends the hand-over with nothing started (or ends
+   * `next` as cancelled, if it had begun). Answers whether `next` is running.
+   */
+  async handOver(
+    ctx: ModalContextCls,
+    from: ToolOpAny,
+    next: ToolOpAny,
+    pointers: HandedPointer[]
+  ): Promise<boolean> {
+    let lifted = false;
+    const stopWatch = watchPointers(pointers, () => {
+      lifted ||= !next.modalRunning;
+    });
+    const elem = keepModalPointers(from._modalstate as ModalState | undefined);
+    const ids = pointers.map((p) => p.pointerId);
+
+    try {
+      from.modalEnd(true);
+      // queued behind the cancel's undo, which the lock runs first
+      await this.protect("handOver", async () => {}, false);
+      if (lifted) {
+        releasePointers(elem, ids);
+        return false;
+      }
+
+      next._pointerId = pointers[0].pointerId;
+      next._pointerType = pointers[0].pointerType;
+      next._extraPointerIds = ids.slice(1);
+      try {
+        await this.execTool(ctx, next as this[0]);
+      } catch (error) {
+        releasePointers(elem, ids);
+        throw error;
+      }
+    } finally {
+      stopWatch();
+    }
+
+    if (lifted && next.modalRunning) {
+      next.modalEnd(true);
+    }
+    return next.modalRunning;
   }
 
   async toolCancel(ctx: ContextCls, tool: ToolOp): Promise<void> {

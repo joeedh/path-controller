@@ -140,7 +140,12 @@ export class EventHandler {
     this._modalstate = undefined;
   }
 
-  pushPointerModal(dom: EventTarget, pointerId: number, pointerType?: string): void {
+  pushPointerModal(
+    dom: EventTarget,
+    pointerId: number,
+    pointerType?: string,
+    extraPointerIds?: readonly number[]
+  ): void {
     if (this._modalstate) {
       console.warn("pushPointerModal called twiced!");
       return;
@@ -151,7 +156,8 @@ export class EventHandler {
       dom as unknown as Element,
       pointerId,
       true,
-      pointerType
+      pointerType,
+      extraPointerIds
     );
   }
 
