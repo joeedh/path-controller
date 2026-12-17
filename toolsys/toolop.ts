@@ -375,6 +375,8 @@ export class ToolOp<
   declare ["constructor"]: typeof ToolOp;
 
   _pointerId: number | undefined;
+  /** The starting pointer's type, so a palm's touchcancel does not end a pen's modal. */
+  _pointerType?: string;
   _overdraw:
     | (HTMLElement & {
         start(screen: unknown): void;
@@ -894,6 +896,15 @@ export class ToolOp<
     }
   }
 
+  /**
+   * Called when the browser cancels the pointer (or loses its capture) and the op has no
+   * `on_pointercancel`. Ends the modal with nothing committed. An op that previews without undo
+   * must put its preview back itself.
+   */
+  on_cancel(_e?: Event): void {
+    this.modalEnd(true);
+  }
+
   //called after undoPre
   calcUndoMem(_ctx: CTX): number {
     console.warn("ToolOp.prototype.calcUndoMem: implement me!");
@@ -1006,7 +1017,7 @@ export class ToolOp<
       modalstack.push(this as unknown as ToolOp);
 
       if (this._pointerId !== undefined) {
-        super.pushPointerModal(ctx.screen!, this._pointerId);
+        super.pushPointerModal(ctx.screen!, this._pointerId, this._pointerType);
       } else {
         super.pushModal(ctx.screen!);
       }

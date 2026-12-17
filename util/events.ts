@@ -116,7 +116,7 @@ export const DomEventTypes = {
   on_mousedown    : "mousedown",
   on_mouseup      : "mouseup",
   on_touchstart   : "touchstart",
-  on_touchcancel  : "touchcanel",
+  on_touchcancel  : "touchcancel",
   on_touchmove    : "touchmove",
   on_touchend     : "touchend",
   on_mousewheel   : "mousewheel",
@@ -140,7 +140,7 @@ export class EventHandler {
     this._modalstate = undefined;
   }
 
-  pushPointerModal(dom: EventTarget, pointerId: number): void {
+  pushPointerModal(dom: EventTarget, pointerId: number, pointerType?: string): void {
     if (this._modalstate) {
       console.warn("pushPointerModal called twiced!");
       return;
@@ -149,7 +149,9 @@ export class EventHandler {
     this._modalstate = simple_events.pushPointerModal(
       this as unknown as Record<string, unknown>,
       dom as unknown as Element,
-      pointerId
+      pointerId,
+      true,
+      pointerType
     );
   }
 

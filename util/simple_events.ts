@@ -51,7 +51,7 @@ function singletonMouseEventsInit(): SingletonMouseEventsResult | undefined {
     return;
   }
 
-  const keys = ["mousedown", "mouseup", "mousemove"];
+  const keys = ["mousedown", "mouseup", "mousemove", "cancel"];
   for (const k of keys) {
     singleMouseCBs[k] = new Set();
   }
@@ -114,7 +114,14 @@ function singletonMouseEventsInit(): SingletonMouseEventsResult | undefined {
   window.addEventListener(
     "touchcancel",
     (e) => {
-      doSingleCbs(e, "mouseup");
+      doSingleCbs(e, "cancel");
+    },
+    { capture: true }
+  );
+  window.addEventListener(
+    "pointercancel",
+    (e) => {
+      doSingleCbs(e, "cancel");
     },
     { capture: true }
   );
@@ -170,8 +177,9 @@ function singletonMouseEventsInit(): SingletonMouseEventsResult | undefined {
 const singletonMouseEventsResult = singletonMouseEventsInit();
 
 /**
- * adds a mouse event callback that only gets called once
- * */
+ * Adds a mouse event callback that is called once. `type` is `mousedown`, `mouseup`,
+ * `mousemove` or `cancel`; a cancelled touch or pointer is a `cancel`, never a `mouseup`.
+ */
 export function singleMouseEvent(cb: (e: Event) => void, type: string): void {
   return singletonMouseEventsResult!.singleMouseEvent(cb, type);
 }
@@ -286,6 +294,8 @@ export class DoubleClickHandler {
         this.down = this.last = 0.0;
       } else {
         singleMouseEvent(this._on_mouseup, "mouseup");
+        // a cancelled touch never releases, and would otherwise fire the hold below
+        singleMouseEvent(this._on_mouseup, "cancel");
       }
     } else {
       this.mdown = false;
@@ -447,20 +457,65 @@ export function _setModalAreaClass(cls: { lock(): void; unlock(): void }): void 
   ContextAreaClass = cls;
 }
 
+/** How one modal state hears a cancelled pointer. */
+interface CancelState {
+  /** Ends the modal through its handler set's cancel path. */
+  run(e: Event): void;
+  done: boolean;
+  /** A cancel that arrived while another modal was the head. */
+  pending?: Event;
+  /** Set by the pointer's release, after which a lost capture is not a cancel. */
+  released: boolean;
+  pointerType?: string;
+}
+
+const cancelStates = new WeakMap<ModalState, CancelState>();
+
+/** Returns `obj`'s handler for event `k`, spelled `k`, `on` + `k` or `on_` + `k`. */
+function findHandler(obj: Record<string, unknown>, k: string): Function | undefined {
+  for (const key of [k, "on" + k, "on_" + k]) {
+    if (typeof obj[key] === "function") {
+      return obj[key] as Function;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Cancels `state` once. A state below the head of the modal stack keeps the cancel until it
+ * becomes the head, so modals are never popped out of order.
+ */
+function requestCancel(state: ModalState, e: Event): void {
+  const cancel = cancelStates.get(state);
+  if (cancel === undefined || cancel.done || !modalstack.includes(state)) {
+    return;
+  }
+
+  if (modalstack[modalstack.length - 1] !== state) {
+    cancel.pending ??= e;
+    return;
+  }
+
+  cancel.done = true;
+  cancel.run(e);
+}
+
 export function pushPointerModal(
   obj: Record<string, unknown>,
   elem?: Element,
   pointerId?: number,
-  autoStopPropagation = true
+  autoStopPropagation = true,
+  pointerType?: string
 ): ModalState {
-  return pushModalLight(obj, autoStopPropagation, elem, pointerId);
+  return pushModalLight(obj, autoStopPropagation, elem, pointerId, pointerType);
 }
 
 export function pushModalLight(
   obj: Record<string, unknown>,
   autoStopPropagation: boolean = true,
   elem?: Element,
-  pointerId?: number
+  pointerId?: number,
+  pointerType?: string
 ): ModalState {
   let keys: Set<string>;
 
@@ -472,7 +527,6 @@ export function pushModalLight(
       "mouseup",
       "touchstart",
       "touchend",
-      "touchcancel",
       "mousewheel",
       "mousemove",
       "mouseover",
@@ -490,7 +544,6 @@ export function pushModalLight(
       "pointerdown",
       "pointermove",
       "pointerup",
-      "pointercancel",
       "pointerstart",
       "pointerend",
       "pointerleave",
@@ -508,11 +561,11 @@ export function pushModalLight(
     last_mpos: [0, 0],
   };
 
+  // a touchcancel is a cancel, bound below, and never a mouseup
   const touchmap: Record<string, string> = {
-    touchstart : "mousedown",
-    touchmove  : "mousemove",
-    touchend   : "mouseup",
-    touchcancel: "mouseup",
+    touchstart: "mousedown",
+    touchmove : "mousemove",
+    touchend  : "mouseup",
   };
 
   const mpos = [0, 0];
@@ -549,7 +602,7 @@ export function pushModalLight(
 
         e2.was_touch = true;
         e2.type = type2;
-        e2.button = type == "touchcancel" ? 1 : 0;
+        e2.button = 0;
         e2.touches = (e as TouchEvent).touches;
 
         if ((e as TouchEvent).touches.length > 0) {
@@ -666,16 +719,90 @@ export function pushModalLight(
     }
   }
 
+  const cancel: CancelState = {
+    done    : false,
+    released: false,
+    pointerType,
+    run(e: Event): void {
+      const onPointerCancel = findHandler(obj, "pointercancel");
+      const onTouchCancel = findHandler(obj, "touchcancel");
+      const onCancel =
+        typeof obj.on_cancel === "function" ? (obj.on_cancel as Function) : undefined;
+
+      let handler: Function | undefined;
+      if (e.type === "pointercancel") {
+        handler = onPointerCancel ?? onTouchCancel ?? onCancel;
+      } else if (e.type === "touchcancel" && onTouchCancel !== undefined) {
+        handler = onTouchCancel;
+      } else if (onPointerCancel !== undefined) {
+        // a touchcancel or a lost capture reaches on_pointercancel as the modal's own pointer
+        handler = onPointerCancel;
+        e = new PointerEvent("pointercancel", {
+          pointerId  : ret.pointer?.pointerId,
+          pointerType: cancel.pointerType ?? (e.type === "touchcancel" ? "touch" : ""),
+        });
+      } else {
+        handler = onCancel;
+      }
+
+      if (handler === undefined) {
+        popModalLight(ret);
+        return;
+      }
+
+      handleAreaContext();
+      const result: unknown = handler.call(obj, e);
+      if (activityOn) {
+        countHandler(result);
+      }
+    },
+  };
+  cancelStates.set(ret, cancel);
+
+  // left to propagate, since other listeners may hold state of their own for the same pointer
+  for (const k of ["pointercancel", "touchcancel"]) {
+    const handler: EventHandler = (e: Event) => {
+      if (k === "pointercancel" && ret.pointer) {
+        if ((e as PointerEvent).pointerId !== ret.pointer.pointerId) {
+          return;
+        }
+      } else if (k === "touchcancel" && ret.pointer && cancel.pointerType !== undefined) {
+        if (cancel.pointerType !== "touch") {
+          return;
+        }
+      }
+      requestCancel(ret, e);
+    };
+    handler.settings = { passive: true, capture: true };
+    ret.handlers[k] = handler;
+    window.addEventListener(k, handler, handler.settings);
+  }
+
   if (pointerId !== undefined && elem) {
     ret.pointer = {
       elem,
       pointerId,
     };
 
+    // a lost capture before the release is a cancel; the release's own implicit one is not
+    ret.pointer.lostpointercapture = (e: Event) => {
+      const pe = e as PointerEvent;
+      if (pe.pointerId === pointerId && e.composedPath()[0] === elem && !cancel.released) {
+        requestCancel(ret, e);
+      }
+    };
+
     function make_pointer(k: string): void {
       const k2 = "on_" + k;
 
       ret.pointer![k] = function (e: Event): void {
+        if ((e as PointerEvent).pointerId === pointerId) {
+          cancel.pointerType = (e as PointerEvent).pointerType;
+          if (k === "pointerup") {
+            cancel.released = true;
+          }
+        }
+
         if (obj[k2] !== undefined) {
           const result: unknown = (obj[k2] as Function)(e);
           if (activityOn) {
@@ -700,7 +827,6 @@ export function pushModalLight(
     make_pointer("pointerout");
     make_pointer("pointerover");
     make_pointer("pointerexit");
-    make_pointer("pointercancel");
 
     for (const k in ret.pointer) {
       if (k !== "elem" && k !== "pointerId") {
@@ -805,6 +931,13 @@ export function popModalLight(state: ModalState | undefined): void {
         elem.removeEventListener(k, state.pointer[k] as EventListener);
       }
     }
+  }
+
+  // the new head hears the cancel it was kept from while it sat lower
+  const head = modalstack[modalstack.length - 1];
+  const pending = head && cancelStates.get(head)?.pending;
+  if (pending) {
+    requestCancel(head, pending);
   }
 }
 

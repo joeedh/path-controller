@@ -584,6 +584,7 @@ export class ToolStack<
 
         if (event !== undefined) {
           toolop._pointerId = event.pointerId;
+          toolop._pointerType = event.pointerType;
         }
 
         try {
