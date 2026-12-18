@@ -42,6 +42,10 @@ const asyncCheck = async (p: unknown) => (p instanceof Promise ? await p : undef
 
 // we can't ContextLike due to cyclic dependency
 // created with the TS default in ContextLike itself
+
+// kept off the stack itself, which is an array that saves and loads
+const historyListeners = new WeakMap<object, Set<(action: "undo" | "redo") => void>>();
+
 export class ToolStack<
   ContextCls extends ContextLike = ContextLike,
   ModalContextCls extends ContextCls = ContextCls,
@@ -750,7 +754,34 @@ export class ToolStack<
     }
   }
 
+  /**
+   * Calls `listener` at the start of every `undo()` and `redo()`, before the history lock is
+   * taken, so an edit still open (a slider panel's session) can close first. Returns a remover.
+   */
+  addHistoryListener(listener: (action: "undo" | "redo") => void): () => void {
+    let set = historyListeners.get(this);
+    if (set === undefined) {
+      set = new Set();
+      historyListeners.set(this, set);
+    }
+    set.add(listener);
+    return () => {
+      set.delete(listener);
+    };
+  }
+
+  private _tellHistory(action: "undo" | "redo"): void {
+    for (const listener of [...(historyListeners.get(this) ?? [])]) {
+      try {
+        listener(action);
+      } catch (error) {
+        console.error("a history listener threw", error);
+      }
+    }
+  }
+
   async undo(): Promise<void> {
+    this._tellHistory("undo");
     if (activityOn) {
       return this._trackedHistory(
         "undo",
@@ -824,6 +855,7 @@ export class ToolStack<
   }
 
   async redo(): Promise<void> {
+    this._tellHistory("redo");
     if (activityOn) {
       return this._trackedHistory(
         "redo",
