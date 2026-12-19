@@ -519,6 +519,10 @@ export function pushPointerModal(
   return pushModalLight(obj, autoStopPropagation, elem, pointerId, pointerType, extraPointerIds);
 }
 
+/**
+ * Pushes a modal that hears `obj`'s handlers before anything else in the page. A set with
+ * `letTouchScroll: true` lets a finger that starts on it scroll the page; the scroll then cancels it.
+ */
 export function pushModalLight(
   obj: Record<string, unknown>,
   autoStopPropagation: boolean = true,
@@ -579,6 +583,7 @@ export function pushModalLight(
   };
 
   const mpos = [0, 0];
+  const letTouchScroll = obj.letTouchScroll === true;
 
   const screen = findScreen();
   if (screen) {
@@ -642,8 +647,12 @@ export function pushModalLight(
         ret.handlers[type2](e2 as unknown as Event);
       }
 
+      // a set that lets a finger scroll leaves the browser its touchstart and touchmove; the
+      // touchend is still taken, so no click follows a release the set has acted on
       if (autoStopPropagation) {
-        e.preventDefault();
+        if (!(letTouchScroll && type !== "touchend")) {
+          e.preventDefault();
+        }
         e.stopPropagation();
       }
     };
