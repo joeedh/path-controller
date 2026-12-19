@@ -103,6 +103,10 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
         while (i >= 0 && datapath[i] !== "[" && datapath[i] !== "=") {
           i--;
         }
+        // the selector `path == value` ends in two equals signs, not one
+        if (i > 0 && datapath[i] === "=" && datapath[i - 1] === "=") {
+          i--;
+        }
 
         if (i >= 0) {
           if (!value && prop.type === PropTypes.ENUM) {
