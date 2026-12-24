@@ -174,7 +174,7 @@ export class EnumPropertyBase<
     flag?: number,
     icon?: number
   ) {
-    super(type, undefined, apiname, uiname, description, flag, icon);
+    super({ type, apiname, uiname, description, flag, icon });
 
     this.dynamicMetaCB = undefined;
     this.values = {};

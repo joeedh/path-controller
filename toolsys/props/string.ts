@@ -33,7 +33,7 @@ export class StringPropertyBase<TYPE extends number> extends ToolProperty<string
     flag?: number,
     icon?: number
   ) {
-    super(type, undefined, apiname, uiname, description, flag, icon);
+    super({ type, apiname, uiname, description, flag, icon });
 
     this.setValue(value ?? "");
   }

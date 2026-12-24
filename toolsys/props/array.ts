@@ -22,7 +22,7 @@ toolprop.FloatArrayProperty {
     flag?: number,
     icon?: number
   ) {
-    super(PropTypes.FLOAT_ARRAY, undefined, apiname, uiname, description, flag, icon);
+    super({ type: PropTypes.FLOAT_ARRAY, apiname, uiname, description, flag, icon });
 
     this.value = [];
 
@@ -104,7 +104,7 @@ export class ArrayBufferProperty extends ToolProperty<ArrayBuffer, PropTypes["AR
   );
 
   constructor(buffer?: ArrayBuffer) {
-    super(PropTypes.ARRAY_BUFFER);
+    super({ type: PropTypes.ARRAY_BUFFER });
     this.data = buffer ?? this.data;
   }
 

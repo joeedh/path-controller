@@ -1,5 +1,7 @@
 import * as util from "../../util/util";
-import { ToolPropertyIF, PropTypes, PropFlags } from "../toolprop_abstract";
+import { PropTypes, PropFlags } from "../toolprop_abstract";
+import { Access, ACCESS_MASK, packAccess, unpackAccess } from "./access";
+import type { Category, CategoryClass, CategoryOptions, ValueOf, WithMember } from "./category";
 import nstructjs from "../../util/struct";
 import type { StructReader } from "../../util/nstructjs";
 import type { JSONAny } from "../../controller";
@@ -82,7 +84,8 @@ export interface ToolPropertyConstructor {
 export const customPropertyTypes: ToolPropertyConstructor[] = [];
 export const PropClasses: Record<number, ToolPropertyConstructor> = {};
 
-let customPropTypeBase: number = 17;
+// ARRAY_BUFFER is 1 << 17
+let customPropTypeBase: number = 18;
 
 export const MakeUINameWordMap: Record<string, string> = {
   sel  : "select",
@@ -182,16 +185,50 @@ export class ExecScopeUsingStack extends Array<ExecScopeUsing> {
 // eslint-disable-next-line no-var
 export var execScopeUsingStack = new ExecScopeUsingStack(512);
 
-export class ToolProperty<T = unknown, TYPE extends number = number>
-  extends ToolPropertyIF<TYPE>
-  implements DataAPIExecScope
-{
-  /* `declare` (rather than a plain field): a bare `data`/`ctx` field here
-     would emit an own `= undefined` initializer under this tsconfig's
-     useDefineForClassFields default, shadowing the get/set accessors
-     subclasses define.  See ToolPropertyIF. */
+/** The categories a property owns, by key. */
+const members = (prop: object) => prop as Record<string, Category | undefined>;
+
+/** What any property's constructor can be given, besides the fields of its categories. */
+export interface PropertyOptions<TYPE extends number = number> {
+  /** Defaults to the class's `PROP_TYPE_ID`. */
+  type?: TYPE;
+  subtype?: number;
+  apiname?: string;
+  uiname?: string;
+  description?: string;
+  /** Added to `SAVE_LAST_VALUE`, which is set unless `saveLastValue` is false. */
+  flag?: number;
+  icon?: number;
+  /** The icon of the unchecked state. Defaults to `icon`. */
+  icon2?: number;
+}
+
+/** The options object of a property class whose `static categories` has the type `C`. */
+export type OptionsOf<
+  C extends readonly CategoryClass[],
+  TYPE extends number = number,
+> = PropertyOptions<TYPE> & CategoryOptions<typeof Access | C[number]>;
+
+/**
+ * The base of every property. `T` is the type of the value, and `C` the type of the class's
+ * `static categories`.
+ */
+export class ToolProperty<
+  T = unknown,
+  TYPE extends number = number,
+  C extends readonly CategoryClass[] = readonly CategoryClass[],
+> implements DataAPIExecScope {
+  // `declare`, because a plain field would hide the accessors that a subclass defines
   declare data: T;
   declare ctx?: unknown;
+  declare type: TYPE;
+
+  /**
+   * What this kind of property is. A property owns an instance of each. A subclass that gives
+   * its own list includes `Access` in it.
+   */
+  static categories: readonly CategoryClass[] = [Access];
+  declare access: Access;
 
   static STRUCT = nstructjs.inlineRegister(
     this,
@@ -221,14 +258,15 @@ ToolProperty {
 
   static PROP_TYPE_ID: number;
 
-  declare subtype: number | undefined;
+  subtype: number | undefined;
   wasSet: boolean;
-  declare apiname: string | undefined;
-  declare uiname: string | undefined;
-  declare description: string | undefined;
-  declare flag: number;
-  declare icon: number;
+  apiname: string | undefined;
+  uiname: string | undefined;
+  description: string | undefined;
+  icon: number;
   icon2: number;
+  /** The bits of `flag` that no category holds, an app's own among them. */
+  private _otherFlags = 0;
 
   schemaVersion = TOOLPROP_SCHEMA_VERSION;
 
@@ -254,30 +292,38 @@ ToolProperty {
   dataref?: unknown;
   datapath?: string;
 
-  constructor(
-    type?: TYPE,
-    subtype?: number,
-    apiname?: string,
-    uiname: string = "",
-    description: string = "",
-    flag: number = 0,
-    icon: number = -1
-  ) {
-    super(type);
+  constructor(options: OptionsOf<C, TYPE> = {} as OptionsOf<C, TYPE>) {
+    // the options of the base class, which are there whatever `C` is
+    const given: PropertyOptions<TYPE> = options;
+    const cls = this.constructor as typeof ToolProperty;
 
-    this.type = type!;
-    this.subtype = subtype;
+    this.data = undefined as T;
+    this.type = given.type ?? (cls.PROP_TYPE_ID as TYPE);
+    this.subtype = given.subtype;
+
+    if (!cls.categories.includes(Access)) {
+      throw new Error(`${cls.name}.categories must include Access`);
+    }
+    const categories = cls.categories.map((c) => new c());
+    for (let i = 0; i < categories.length; i++) {
+      members(this)[cls.categories[i].key] = categories[i];
+    }
 
     //is false if this property still has its default value,
     //i.e. it hasn't been set by the user or anyone else
     this.wasSet = false;
 
-    this.apiname = apiname;
-    this.uiname = uiname !== undefined ? uiname : apiname;
-    this.description = description;
-    this.flag = flag | PropFlags.SAVE_LAST_VALUE;
-    this.icon = icon;
-    this.icon2 = icon; //another icon, e.g. unchecked state
+    this.apiname = given.apiname;
+    this.uiname = given.uiname ?? "";
+    this.description = given.description ?? "";
+    this.icon = given.icon ?? -1;
+    this.icon2 = given.icon2 ?? this.icon;
+
+    // before the categories' own options, which win over a bit
+    this.flag = (given.flag ?? 0) | PropFlags.SAVE_LAST_VALUE;
+    for (const category of categories) {
+      category.assign(options);
+    }
 
     //remember to update NumberConstraintsBase et al when adding new number
     //constraints
@@ -290,6 +336,24 @@ ToolProperty {
     this.slideSpeed = 1.0;
 
     this.callbacks = {};
+  }
+
+  /** The property's flags as `PropFlags` bits, which is how a file holds them. */
+  get flag(): number {
+    return packAccess(this.access) | this._otherFlags;
+  }
+
+  set flag(flag: number) {
+    unpackAccess(this.access, flag);
+    this._otherFlags = flag & ~ACCESS_MASK;
+  }
+
+  /**
+   * Whether this kind of property has a category. A test with it narrows the property to one with
+   * that category's member, and with a value of the category's type.
+   */
+  has<K extends C[number]>(category: K): this is ToolProperty<ValueOf<K>> & WithMember<K> {
+    return (this.constructor as typeof ToolProperty).categories.includes(category);
   }
 
   /**
@@ -429,14 +493,14 @@ ToolProperty {
   }
 
   setReadOnly() {
-    this.flag |= PropFlags.READ_ONLY;
-    this.flag &= ~PropFlags.SAVE_LAST_VALUE;
+    this.access.readOnly = true;
+    this.access.saveLastValue = false;
     return this;
   }
 
   private(): this {
-    this.flag |= PropFlags.PRIVATE;
-    this.flag &= ~PropFlags.SAVE_LAST_VALUE;
+    this.access.private = true;
+    this.access.saveLastValue = false;
     return this;
   }
 
@@ -444,12 +508,12 @@ ToolProperty {
    *  to disable use .ignoreLastValue().
    */
   saveLastValue(): this {
-    this.flag |= PropFlags.SAVE_LAST_VALUE;
+    this.access.saveLastValue = true;
     return this;
   }
 
   ignoreLastValue(): this {
-    this.flag &= ~PropFlags.SAVE_LAST_VALUE;
+    this.access.saveLastValue = false;
     return this;
   }
 
@@ -585,7 +649,13 @@ ToolProperty {
     b.subtype = this.subtype;
     b.displayUnit = this.displayUnit;
 
-    b.flag = this.flag;
+    b._otherFlags = this._otherFlags;
+    for (const { key } of (this.constructor as typeof ToolProperty).categories) {
+      const target = members(b)[key];
+      if (target) {
+        members(this)[key]!.copyTo(target);
+      }
+    }
 
     for (const k in this.callbacks) {
       b.callbacks[k] = this.callbacks[k];
@@ -677,20 +747,12 @@ ToolProperty {
 
   /** Sets whether sliders/textboxes/etc send updates in real time or wait for editing to stop. */
   setRealtime(realtime: boolean): this {
-    if (!realtime) {
-      this.flag |= PropFlags.NO_REALTIME;
-    } else {
-      this.flag &= ~PropFlags.NO_REALTIME;
-    }
+    this.access.realtime = realtime;
     return this;
   }
 
   setOptional(state = true): this {
-    if (state) {
-      this.flag |= PropFlags.OPTIONAL;
-    } else {
-      this.flag &= ~PropFlags.OPTIONAL;
-    }
+    this.access.optional = state;
     return this;
   }
 

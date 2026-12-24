@@ -15,7 +15,7 @@ toolprop.Mat4Property {
   static PROP_TYPE_ID = PropTypes.MATRIX4;
 
   constructor(data?: unknown, apiname?: string, uiname?: string, description?: string) {
-    super(PropTypes.MATRIX4, undefined, apiname, uiname, description);
+    super({ type: PropTypes.MATRIX4, apiname, uiname, description });
     this.data = new Matrix4(data as Matrix4 | number[] | undefined);
   }
 

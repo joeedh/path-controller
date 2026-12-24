@@ -12,6 +12,8 @@ export type {
   FloatConstraint,
   NumberConstraint,
   CallbackFn,
+  OptionsOf,
+  PropertyOptions,
 } from "./props/base";
 export {
   NumberConstraintsBase,
@@ -27,6 +29,10 @@ export {
   defaultDecimalPlaces,
   ToolProperty,
 } from "./props/base";
+
+export { Category } from "./props/category";
+export type { CategoryClass, FieldsOf } from "./props/category";
+export { Access } from "./props/access";
 
 export { FloatArrayProperty, ArrayBufferProperty } from "./props/array";
 export { StringPropertyBase, StringProperty, ReportProperty } from "./props/string";

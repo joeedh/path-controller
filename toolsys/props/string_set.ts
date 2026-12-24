@@ -33,7 +33,7 @@ toolprop.StringSetProperty {
     value?: string | Iterable<string> | Record<string, string> | null,
     definition: string[] | UtilStringSet | Set<string> | Record<string, string> | string = []
   ) {
-    super(PropTypes.STRSET);
+    super({ type: PropTypes.STRSET });
 
     const values: string[] = [];
 
@@ -238,7 +238,7 @@ toolprop.StringSetProperty {
   }
 
   loadSTRUCT(reader: StructReader<this>): void {
-    reader(this);
+    super.loadSTRUCT(reader);
 
     const values = this.values as unknown as string[];
     this.values = {};

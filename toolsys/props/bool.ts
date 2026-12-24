@@ -22,7 +22,7 @@ toolprop.BoolProperty {
     flag?: number,
     icon?: number
   ) {
-    super(PropTypes.BOOL, undefined, apiname, uiname, description, flag, icon);
+    super({ type: PropTypes.BOOL, apiname, uiname, description, flag, icon });
 
     this.data = !!value;
   }

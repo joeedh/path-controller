@@ -26,7 +26,7 @@ export class Curve1DProperty extends ToolProperty<Curve1D, PropTypes["CURVE"]> {
     flag?: number,
     icon?: number
   ) {
-    super(PropTypes.CURVE, undefined, apiname, uiname, description, flag, icon);
+    super({ type: PropTypes.CURVE, apiname, uiname, description, flag, icon });
 
     this.data = new Curve1D();
 

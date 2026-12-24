@@ -1,4 +1,4 @@
-import { PropTypes, PropFlags } from "../toolprop_abstract";
+import { PropTypes } from "../toolprop_abstract";
 import nstructjs from "../../util/struct";
 import { ToolProperty, PropClasses, type ToolPropertyConstructor } from "./base";
 
@@ -29,10 +29,7 @@ toolprop.ListProperty {
     list: unknown[] = [],
     uiname: string = ""
   ) {
-    super(PropTypes.PROPLIST);
-
-    this.uiname = uiname;
-    this.flag &= ~PropFlags.SAVE_LAST_VALUE;
+    super({ type: PropTypes.PROPLIST, uiname, saveLastValue: false });
 
     if (typeof prop == "number") {
       const cls = PropClasses[prop];

@@ -257,7 +257,7 @@ toolprop.QuatProperty {
     uiname?: string,
     description?: string
   ) {
-    super(PropTypes.QUAT, undefined, apiname, uiname, description);
+    super({ type: PropTypes.QUAT, apiname, uiname, description });
     this.data = new Quat(data as number[] | undefined);
   }
 

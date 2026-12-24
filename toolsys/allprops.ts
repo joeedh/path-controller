@@ -24,7 +24,6 @@ import {
   Vec3Property,
   Vec4Property,
 } from "./toolprop";
-import * as toolprop_abstract from "./toolprop_abstract";
 import { PropTypes } from "./toolprop_abstract";
 
 export function isVecProperty(prop: unknown): prop is VecPropertyTypes {
@@ -32,9 +31,6 @@ export function isVecProperty(prop: unknown): prop is VecPropertyTypes {
 
   let ok = false;
 
-  ok = ok || prop instanceof toolprop_abstract.Vec2PropertyIF;
-  ok = ok || prop instanceof toolprop_abstract.Vec3PropertyIF;
-  ok = ok || prop instanceof toolprop_abstract.Vec4PropertyIF;
   ok = ok || prop instanceof Vec2Property;
   ok = ok || prop instanceof Vec3Property;
   ok = ok || prop instanceof Vec4Property;

@@ -25,7 +25,7 @@ toolprop.NumProperty {
     flag?: number,
     icon?: number
   ) {
-    super(type, undefined, apiname, uiname, description, flag, icon);
+    super({ type, apiname, uiname, description, flag, icon });
 
     this.data = 0;
     this.range = [0, 0];
@@ -78,7 +78,7 @@ toolprop._NumberPropertyBase {
     flag?: number,
     icon?: number
   ) {
-    super(type, undefined, apiname, uiname, description, flag, icon);
+    super({ type, apiname, uiname, description, flag, icon });
 
     this.data = 0.0 as T;
 
