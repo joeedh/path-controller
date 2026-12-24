@@ -108,11 +108,14 @@ export class UnitHints extends FieldSet {
 export class UnitSpec extends Category<number | VectorValue> {
   static readonly key = "units";
   static readonly fields: FieldsOf<UnitSpec> = {
-    base   : { type: "string", default: undefined, attrs: (dom) => unitAttr(dom, "baseUnit") },
-    display: { type: "string", default: undefined, attrs: (dom) => unitAttr(dom, "displayUnit") },
+    dimension: { type: "string", default: undefined },
+    base     : { type: "string", default: undefined, attrs: (dom) => unitAttr(dom, "baseUnit") },
+    display  : { type: "string", default: undefined, attrs: (dom) => unitAttr(dom, "displayUnit") },
   };
   static readonly hints = UnitHints;
 
+  /** What the value measures. `"color"` is a color, and `undefined` says nothing about it. */
+  declare dimension: string | undefined;
   /** The unit the value is stored in. `"none"` is no unit, and `undefined` the app's default. */
   declare base: string | undefined;
   /** The unit it is shown in. */

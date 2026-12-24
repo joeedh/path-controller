@@ -1,9 +1,10 @@
 import type { JSONAny } from "../../controller";
 import nstructjs from "../../util/struct";
 import type { StructReader } from "../../util/nstructjs";
-import { PropFlags, PropTypes } from "../toolprop_abstract";
+import { PropTypes } from "../toolprop_abstract";
 import { ToolProperty, type OptionsOf } from "./base";
 import { Access } from "./access";
+import { FLAG_BITS } from "./flag_bits";
 import { takeField } from "./saved_fields";
 import { Text } from "./text";
 
@@ -92,7 +93,7 @@ abstract class TextProperty<TYPE extends number> extends ToolProperty<
   ): void {
     if (schemaVersion < 2) {
       if (jsonOrProp.multiLine) {
-        jsonOrProp.flag |= PropFlags.MULTILINE_STRING;
+        jsonOrProp.flag |= FLAG_BITS.MULTILINE_STRING;
       }
       delete jsonOrProp.multiLine;
 

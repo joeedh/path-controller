@@ -1,4 +1,4 @@
-import { PropFlags, ToolProperty } from "./toolprop";
+import { ToolProperty } from "./toolprop";
 import type { MacroClassType } from "./toolmacro";
 import type { IToolOpConstructor } from "./toolop";
 import type { ToolRegistry } from "./toolregistry";
@@ -113,7 +113,7 @@ export class ToolPropertyCache {
   }
 
   has(cls: IToolOpConstructor | MacroClassType, key: string, prop: ToolProperty): boolean {
-    if (prop.flag & PropFlags.NO_DEFAULT) {
+    if (prop.access.noDefault) {
       return false;
     }
 

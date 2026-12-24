@@ -2,7 +2,6 @@ import { ToolOp, ToolFlags } from "../toolsys/toolop";
 import type { FlagProperty, ToolProperty } from "../toolsys/toolprop";
 import {
   PropTypes,
-  PropFlags,
   BoolProperty,
   IntProperty,
   FloatProperty,
@@ -12,6 +11,7 @@ import {
 
 import * as util from "../util/util";
 import { ContextLike } from "./controller_abstract";
+import { DataFlags } from "./controller_base";
 import { fireEnclosingChange } from "./property_structs";
 import { notifyPathChange } from "./pathwatch";
 
@@ -88,7 +88,7 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
     tool.propType = prop.type;
     tool.inputs.destType.setValue(prop.type);
 
-    if (prop && prop.flag & PropFlags.USE_BASE_UNDO) {
+    if ((rdef.dpath?.flag ?? 0) & DataFlags.USE_FULL_UNDO) {
       tool.inputs.fullSaveUndo.setValue(true);
     }
 

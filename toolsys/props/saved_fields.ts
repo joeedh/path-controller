@@ -1,5 +1,5 @@
 import type { JSONAny } from "../../controller";
-import { PropFlags } from "../toolprop_abstract";
+import { FLAG_BITS } from "./flag_bits";
 import type { Enum } from "./items";
 import type { Integer, Numeric, UnitSpec } from "./numeric";
 import type { Text } from "./text";
@@ -23,6 +23,7 @@ const owner = (prop: object) => prop as Owner;
  * a property without the category that has the field.
  */
 const WITHOUT_CATEGORY = {
+  subtype       : 0,
   baseUnit      : "undefined",
   displayUnit   : "undefined",
   range         : [-1e17, 1e17],
@@ -36,12 +37,18 @@ const WITHOUT_CATEGORY = {
 
 type SavedField = keyof typeof WITHOUT_CATEGORY;
 
+/** The one subtype a file can hold, which is a bit of the saved number. */
+const COLOR_SUBTYPE = 1;
+
 /** The value of a field as a file holds it. The STRUCT scripts write through this. */
 export function savedField(prop: object, name: SavedField): unknown {
   const { numeric, integer, units } = owner(prop);
   let value: unknown;
 
   switch (name) {
+    case "subtype":
+      value = units?.dimension === "color" ? COLOR_SUBTYPE : 0;
+      break;
     case "baseUnit":
       value = units?.base;
       break;
@@ -101,8 +108,15 @@ export function takeSavedFields(prop: object): void {
     return value === "undefined" ? undefined : value;
   };
   units?.load({ base: unit("baseUnit"), display: unit("displayUnit") });
+  loadSubtype(prop, takeField(prop, "subtype"));
 
   chooseDecimalPlaces(numeric, takeField(prop, "decimalPlacesSet"));
+}
+
+/** Sets the dimension of `prop` from the `subtype` that a file or a JSON object has. */
+export function loadSubtype(prop: object, subtype: unknown): void {
+  const isColor = ((subtype as number) & COLOR_SUBTYPE) !== 0;
+  owner(prop).units?.load({ dimension: isColor ? "color" : undefined });
 }
 
 /** Leaves the choice as it is when `chosen` is not there, as in a file older than the field. */
@@ -156,7 +170,7 @@ const {
   RICH_TEXT_STRING,
   USE_ICONS,
   FORCE_ENUM_CHECKBOXES,
-} = PropFlags;
+} = FLAG_BITS;
 
 /** The bits of a property's flag that are held as presentation hints. */
 export function hintMask(prop: object): number {

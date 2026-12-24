@@ -1,4 +1,4 @@
-export { PropTypes, PropFlags } from "./toolprop_abstract";
+export { PropTypes } from "./toolprop_abstract";
 export { isNumber } from "../../core/units";
 
 export type {
@@ -12,7 +12,6 @@ export type {
   PropertyOptions,
 } from "./props/base";
 export {
-  PropSubTypes,
   setPropTypes,
   customPropertyTypes,
   PropClasses,

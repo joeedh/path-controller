@@ -3,7 +3,7 @@ import { PropTypes } from "../toolprop_abstract";
 import nstructjs from "../../util/struct";
 import type { StructReader } from "../../util/nstructjs";
 import type { JSONAny, Vector2Like, Vector3Like, Vector4Like } from "../../controller";
-import { ToolProperty, PropSubTypes, type OptionsOf } from "./base";
+import { ToolProperty, type OptionsOf } from "./base";
 import { Access } from "./access";
 import type { CategoryClass } from "./category";
 import { EnumKeyPair } from "./enum";
@@ -72,7 +72,7 @@ abstract class NumberVector<
   declare units: UnitSpec;
 
   setIsColor(): this {
-    this.subtype = (this.subtype ?? 0) | PropSubTypes.COLOR;
+    this.units.dimension = "color";
     return this;
   }
 

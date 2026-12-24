@@ -1,6 +1,6 @@
 import { print_stack } from "../util/util";
 
-import { PropFlags, PropTypes } from "../toolsys/toolprop_abstract";
+import { PropTypes } from "../toolsys/toolprop_abstract";
 import {
   ToolPropertyTypes,
   ToolDef,
@@ -10,7 +10,7 @@ import {
   Numeric,
   Vector,
 } from "../toolsys";
-import { DataList, DataPath, DataPathError } from "./controller_base";
+import { DataFlags, DataList, DataPath, DataPathError } from "./controller_base";
 import { defaultRegistry } from "../toolsys/toolregistry";
 import { Parser, splitToolPath } from "../toolsys/toolpath_parser";
 import type { ParseToolPathResult } from "../toolsys/toolpath_parser";
@@ -22,8 +22,7 @@ import { activityOn, noteToolSpelling } from "../toolsys/activity";
 import type { DataAPI, DataStruct } from "./controller";
 import type { Screen } from "../../screen/FrameManager";
 
-/** A path's property can be a `DataList`, which has no categories. */
-/** The `Vector` of a property whose value has numbered components. */
+/** The `Vector` of a property whose value has numbered components. A `DataList` has no categories. */
 const vectorOf = (prop: unknown) =>
   prop instanceof ToolProperty && prop.has(Vector) ? prop.vector : undefined;
 const isVector = (prop: unknown) => vectorOf(prop) !== undefined;
@@ -103,6 +102,27 @@ export interface EnclosingProperty {
   /** The path up to and including the property, such as `brush.falloff`. */
   path: string;
 }
+
+/**
+ * What may be done with the value at a path. A path that continues past a property allows no more
+ * than that property does, so the degree of a read-only curve is read-only.
+ */
+export function pathAccess(rdef: ResolvePathResult | undefined): {
+  readOnly: boolean;
+  undo: boolean;
+} {
+  // a list has no `access`
+  const { access }: Partial<ToolProperty> = rdef?.prop ?? {};
+  const outer = rdef?.enclosing?.prop.access;
+  return {
+    readOnly: Boolean(access?.readOnly || outer?.readOnly),
+    undo    : (access?.undo ?? true) && (outer?.undo ?? true),
+  };
+}
+
+/** Whether the app gave the path a getter or a setter. The `length` of a list has no `dpath`. */
+const hasCustomGetSet = (rdef: ResolvePathResult) =>
+  ((rdef.dpath?.flag ?? 0) & DataFlags.USE_CUSTOM_GETSET) !== 0;
 
 /** What a merged toolpath resolves to, and which registry supplied it. */
 export interface ToolPathEntry {
@@ -417,11 +437,11 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
     const res = this.resolvePath(ctx, path, undefined, rootStruct)!;
     const prop = res.prop;
 
-    if (prop !== undefined && prop.flag & PropFlags.READ_ONLY) {
+    if (prop?.access?.readOnly) {
       throw new DataPathError("Tried to set read only property");
     }
 
-    if (prop !== undefined && prop.flag & PropFlags.USE_CUSTOM_GETSET) {
+    if (prop !== undefined && hasCustomGetSet(res)) {
       using execCtx = prop.execWithContext();
       execCtx.dataref = res.obj;
       execCtx.ctx = ctx;
@@ -611,16 +631,11 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
       throw new DataPathError("invalid path " + path);
     }
 
-    let exec: boolean | number =
-      ret.prop !== undefined && ret.prop.flag & PropFlags.USE_CUSTOM_GETSET;
+    const { prop } = ret;
 
     //resolvePath handles the case of vector properties with custom callbacks for us
     //(and possibly all the other cases too, need to check)
-    exec = exec && !isVector(ret.prop);
-
-    if (exec) {
-      const prop = ret.prop!;
-
+    if (prop !== undefined && hasCustomGetSet(ret) && !isVector(prop)) {
       // set up `this` context for any getter callbacks
       let val: unknown;
       {

@@ -7,9 +7,8 @@ import {
   StringProperty,
   Vec2Property,
 } from "../toolsys/toolprop";
-import { PropFlags } from "../toolsys/toolprop_abstract";
 import { Vector2 } from "../util/vectormath";
-import type { ContextLike } from "../controller/controller_abstract";
+import { pathAccess, type ContextLike } from "../controller/controller_abstract";
 import type { DataAPI } from "../controller/controller";
 import { notifyPropertyChanged } from "../controller/property_structs";
 import { CurveFlags } from "./curve1d_base";
@@ -35,9 +34,7 @@ function curveIsReadOnly(ctx: unknown, path: string | undefined): boolean {
     return false;
   }
   const api = (ctx as CurveToolContext).api as unknown as DataAPI;
-  const rdef = api.resolvePath(ctx as never, path);
-  const flag = (rdef?.prop?.flag ?? 0) | (rdef?.enclosing?.prop.flag ?? 0);
-  return (flag & PropFlags.READ_ONLY) !== 0;
+  return pathAccess(api.resolvePath(ctx as never, path)).readOnly;
 }
 
 /** Refuses a curve tool whose curve is read-only, since every curve tool changes it in place. */

@@ -1,5 +1,5 @@
-import { PropFlags } from "../toolprop_abstract";
 import { Category, type FieldsOf } from "./category";
+import { FLAG_BITS } from "./flag_bits";
 
 /** What may be done with a property. Every property has it, under `access`. */
 export class Access extends Category {
@@ -32,13 +32,13 @@ export class Access extends Category {
 
 /** Which bit of a saved `flag` holds each field, and the value of the field when it is set. */
 const ACCESS_BITS = [
-  ["readOnly", PropFlags.READ_ONLY, true],
-  ["private", PropFlags.PRIVATE, true],
-  ["optional", PropFlags.OPTIONAL, true],
-  ["undo", PropFlags.NO_UNDO, false],
-  ["saveLastValue", PropFlags.SAVE_LAST_VALUE, true],
-  ["realtime", PropFlags.NO_REALTIME, false],
-  ["noDefault", PropFlags.NO_DEFAULT, true],
+  ["readOnly", FLAG_BITS.READ_ONLY, true],
+  ["private", FLAG_BITS.PRIVATE, true],
+  ["optional", FLAG_BITS.OPTIONAL, true],
+  ["undo", FLAG_BITS.NO_UNDO, false],
+  ["saveLastValue", FLAG_BITS.SAVE_LAST_VALUE, true],
+  ["realtime", FLAG_BITS.NO_REALTIME, false],
+  ["noDefault", FLAG_BITS.NO_DEFAULT, true],
 ] as const;
 
 /** Every bit that `Access` holds. */

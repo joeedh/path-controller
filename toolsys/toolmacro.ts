@@ -2,7 +2,7 @@
 import nstructjs from "../util/struct";
 
 import { StructableClass, StructReader } from "../util/nstructjs";
-import { PropFlags, ToolProperty } from "./toolprop";
+import { ToolProperty } from "./toolprop";
 import { CanRunResult, IToolOpConstructor, ResolvedToolDef, ToolDef, ToolOp } from "./toolop";
 import { ContextLike, ToolOpAny } from "../controller/controller_abstract";
 import { defaultRegistry, defaultsFor, registryOf } from "./toolregistry";
@@ -316,7 +316,7 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
     for (const k in inputs) {
       const prop = inputs[k];
 
-      if (prop.flag & PropFlags.SAVE_LAST_VALUE) {
+      if (prop.access.saveLastValue) {
         const cls = this._getTypeClass();
         defaultsFor(cls).set(cls, k, prop);
       }
@@ -421,7 +421,7 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
     for (const k in toolInputs) {
       const prop = toolInputs[k];
 
-      if (!(prop.flag & PropFlags.PRIVATE)) {
+      if (!prop.access.private) {
         selfInputs[k] = prop;
       }
     }

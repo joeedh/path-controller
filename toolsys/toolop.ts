@@ -70,7 +70,7 @@
 import nstructjs from "../util/struct";
 import * as events from "../util/events";
 import { keymap } from "../util/simple_events";
-import { PropFlags, PropTypes, ToolProperty } from "./toolprop";
+import { PropTypes, ToolProperty } from "./toolprop";
 import { ContextLike, ToolOpAny } from "../controller";
 import { StructableClass, StructReader } from "../util/nstructjs";
 import { defaultRegistry, defaultsFor } from "./toolregistry";
@@ -850,7 +850,7 @@ export class ToolOp<
     for (const k in inputs) {
       const prop = inputs[k];
 
-      if (prop.flag & PropFlags.SAVE_LAST_VALUE) {
+      if (prop.access.saveLastValue) {
         defaults.set(cls, k, prop);
       }
     }

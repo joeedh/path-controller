@@ -1,6 +1,6 @@
 import { DataPath, DataPathError } from "../controller/controller_base";
 import type { DataAPI, DataStruct } from "../controller";
-import { PropFlags, ToolProperty } from "./toolprop";
+import { ToolProperty } from "./toolprop";
 import { SavedToolDefaults, ToolPropertyCache } from "./tooldefaults";
 import type { IToolOpConstructor, ToolOp } from "./toolop";
 import type { MacroClassType } from "./toolmacro";
@@ -270,7 +270,7 @@ export class ToolRegistry {
     for (const k in def.inputs) {
       const prop = def.inputs[k];
 
-      if (!(prop.flag & (PropFlags.PRIVATE | PropFlags.READ_ONLY))) {
+      if (!prop.access.private && !prop.access.readOnly) {
         this.defaults._ensureValues(cls, k, prop);
       }
     }
@@ -307,7 +307,8 @@ export class ToolRegistry {
     const def = cls._getFinalToolDef();
 
     function makeProp(k: string): void {
-      if (def.inputs[k].flag & (PropFlags.PRIVATE | PropFlags.READ_ONLY)) {
+      const { access } = def.inputs[k];
+      if (access.private || access.readOnly) {
         return;
       }
 

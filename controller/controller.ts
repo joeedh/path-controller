@@ -43,7 +43,7 @@ import { parsePathOverrides } from "./path_overrides";
 import * as parseutil from "../util/parseutil";
 import { print_stack } from "../util/util";
 import { ToolOp, ToolDef } from "../toolsys/toolop";
-import { PropTypes, PropFlags } from "../toolsys/toolprop";
+import { PropTypes } from "../toolsys/toolprop";
 import * as util from "../util/util";
 import { DataPathSetOp } from "./controller_ops";
 import { Curve1DProperty } from "../curve/curve1d_toolprop";
@@ -286,7 +286,8 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   color3(path: string, apiname: string, uiname: string, description: string = uiname) {
     const ret = this.vec3(path, apiname, uiname, description);
 
-    (ret.data as ToolProperty).subtype = toolprop.PropSubTypes.COLOR;
+    (ret.data as unknown as toolprop.Vec3Property | toolprop.Vec4Property).units.dimension =
+      "color";
     ret.range(0, 1);
     ret.simpleSlider();
 
@@ -298,7 +299,8 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   color4(path: string, apiname: string, uiname: string, description = uiname) {
     const ret = this.vec4(path, apiname, uiname, description);
 
-    (ret.data as ToolProperty).subtype = toolprop.PropSubTypes.COLOR;
+    (ret.data as unknown as toolprop.Vec3Property | toolprop.Vec4Property).units.dimension =
+      "color";
     ret.range(0, 1);
     ret.simpleSlider();
 
@@ -347,11 +349,11 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   }
 
   color3List(path: string, apiname: string, uiname: string, description: string): DataPath {
-    return this.vectorList(3, path, apiname, uiname, description, toolprop.PropSubTypes.COLOR);
+    return this.vectorList(3, path, apiname, uiname, description);
   }
 
   color4List(path: string, apiname: string, uiname: string, description: string): DataPath {
-    return this.vectorList(4, path, apiname, uiname, description, toolprop.PropSubTypes.COLOR);
+    return this.vectorList(4, path, apiname, uiname, description);
   }
 
   vectorList(
@@ -359,8 +361,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
     path: string,
     apiname: string,
     uiname: string,
-    description: string,
-    subtype: number
+    description: string
   ): DataPath {
     let type;
 
@@ -881,7 +882,7 @@ export class DataAPI<CTX extends ContextLike = ContextLike> extends ModelInterfa
       for (const key in def.inputs) {
         const prop = def.inputs[key];
 
-        if (prop.flag & (PropFlags.PRIVATE | PropFlags.READ_ONLY)) {
+        if (prop.access.private || prop.access.readOnly) {
           continue;
         }
 
@@ -1363,7 +1364,7 @@ An example of a more complicated expression might be:
           prop = DummyIntProperty;
 
           (prop as any).name = "length";
-          prop.flag = PropFlags.READ_ONLY;
+          prop.access.readOnly = true;
 
           dpath = _dummypath;
           dpath.type = DataTypes.PROP;
@@ -1642,7 +1643,7 @@ An example of a more complicated expression might be:
         let bitfield;
         key = dpath.path;
 
-        if (!(enumProp.flag & PropFlags.USE_CUSTOM_GETSET)) {
+        if (!(dpath.flag & DataFlags.USE_CUSTOM_GETSET)) {
           bitfield = lastobj ? lastobj[key] : 0;
         } else {
           // XXX

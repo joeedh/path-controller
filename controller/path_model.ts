@@ -2,7 +2,7 @@
  * Models outside the DataAPI's structs, mounted under a path prefix with `DataAPI.mountModel`.
  * The DataAPI asks `ModelMounts` first in `resolvePath`, `getValue` and `setValue`.
  */
-import { PropFlags, PropTypes } from "../toolsys/toolprop_abstract";
+import { PropTypes } from "../toolsys/toolprop_abstract";
 import { ToolProperty } from "../toolsys/toolprop";
 import type { ToolPropertyTypes } from "../toolsys";
 import { DataPath, DataPathError } from "./controller_base";
@@ -178,7 +178,7 @@ export class ModelMounts<CTX extends ContextLike> {
       if (info === undefined) {
         throw new DataPathError(`the model has no path "${path}"`);
       }
-      if (info.prop.flag & PropFlags.READ_ONLY) {
+      if (info.prop.access.readOnly) {
         throw new DataPathError("Tried to set read only property");
       }
       // a key takes a truth value, and false says only that a button went off, as on a struct path

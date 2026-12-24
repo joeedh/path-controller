@@ -1,11 +1,11 @@
-import { PropFlags, PropTypes } from "../toolsys/toolprop_abstract";
+import { PropTypes } from "../toolsys/toolprop_abstract";
 import { Quat, Vector2, Vector3, Vector4 } from "../util/vectormath";
 import * as toolprop from "../toolsys/toolprop";
 import { cachering } from "../util/util";
 import { ToolProperty } from "../toolsys/toolprop";
 import type { DataAPI, DataStruct } from "./controller";
 import type { ContextLike, ModelInterface } from "./controller_abstract";
-import type { ToolPropertyTypes } from "../toolsys/toolprop";
+import type { Access, Enum, Numeric, ToolPropertyTypes, UnitSpec } from "../toolsys/toolprop";
 
 declare global {
   interface PathUXDebug {
@@ -43,7 +43,6 @@ export type CallbackThis<
  */
 export interface DataPathToolProperty extends ToolProperty {
   /* Narrow nullable base-class fields for builder usage */
-  flag: number;
   uiname: string;
   description: string;
 
@@ -54,6 +53,14 @@ export interface DataPathToolProperty extends ToolProperty {
   dynamicMeta(metaCB: (prop: ToolProperty) => void): this;
   _getValue?: () => unknown;
   _setValue?: (val: unknown) => void;
+}
+
+/** The categories that the builder methods of `DataPath` write to. */
+interface PropertyCategories {
+  access?: Access;
+  numeric?: Numeric;
+  units?: UnitSpec;
+  enum?: Enum;
 }
 
 const propCacheRings: Record<number, cachering<ToolProperty>> = {};
@@ -189,6 +196,11 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
     return this;
   }
 
+  /** The categories of the property, each missing where it has none. A list has none at all. */
+  private get categories(): PropertyCategories {
+    return this.data as PropertyCategories;
+  }
+
   /** enable arbitrary code expressions in mass set path */
   evalMassSetFilter(): this {
     this.flag |= DataFlags.USE_EVAL_MASS_SET_PATHS;
@@ -212,7 +224,7 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
   /** this property should not be treated as something
    *  that should be kept track off in the undo stack*/
   noUndo(): this {
-    (this.data as DataPathToolProperty).flag |= PropFlags.NO_UNDO;
+    this.categories.access?.assign({ undo: false });
     return this;
   }
 
@@ -223,10 +235,7 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
   readOnly(): this {
     this.flag |= DataFlags.READ_ONLY;
 
-    if (this.type === DataTypes.PROP) {
-      (this.data as DataPathToolProperty).flag |= PropFlags.READ_ONLY;
-    }
-
+    this.categories.access?.assign({ readOnly: true });
     return this;
   }
 
@@ -251,7 +260,6 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
    * */
   customPropCallback(callback: (prop: ToolProperty) => void): this {
     this.flag |= DataFlags.USE_CUSTOM_PROP_GETTER;
-    (this.data as DataPathToolProperty).flag |= PropFlags.USE_CUSTOM_PROP_GETTER;
     this.propGetter = callback;
 
     return this;
@@ -271,7 +279,6 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
 
     if (this.type !== DataTypes.DYNAMIC_STRUCT && this.type !== DataTypes.STRUCT) {
       const data = this.data as DataPathToolProperty;
-      data.flag |= PropFlags.USE_CUSTOM_GETSET;
       data._getValue = data.getValue;
       data._setValue = data.setValue;
 
@@ -331,26 +338,17 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
   }
 
   simpleSlider(): this {
-    const data = this.data as DataPathToolProperty;
-    data.flag |= PropFlags.SIMPLE_SLIDER;
-    data.flag &= ~PropFlags.FORCE_ROLLER_SLIDER;
+    this.categories.numeric?.ui.assign({ sliderStyle: "simple" });
     return this;
   }
 
   rollerSlider(): this {
-    (this.data as DataPathToolProperty).flag &= ~PropFlags.SIMPLE_SLIDER;
-    (this.data as DataPathToolProperty).flag |= PropFlags.FORCE_ROLLER_SLIDER;
-
+    this.categories.numeric?.ui.assign({ sliderStyle: "roller" });
     return this;
   }
 
   checkStrip(state: boolean = true): this {
-    if (state) {
-      (this.data as DataPathToolProperty).flag |= PropFlags.FORCE_ENUM_CHECKBOXES;
-    } else {
-      (this.data as DataPathToolProperty).flag &= ~PropFlags.FORCE_ENUM_CHECKBOXES;
-    }
-
+    this.categories.enum?.ui.assign({ checkboxes: state });
     return this;
   }
 
@@ -375,7 +373,7 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
   }
 
   editAsBaseUnit(): this {
-    (this.data as DataPathToolProperty).flag |= PropFlags.EDIT_AS_BASE_UNIT;
+    this.categories.units?.ui.assign({ editAsBaseUnit: true });
     return this;
   }
 
@@ -452,8 +450,6 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
    * */
   fullSaveUndo(): this {
     this.flag |= DataFlags.USE_FULL_UNDO;
-    (this.data as DataPathToolProperty).flag |= PropFlags.USE_BASE_UNDO;
-
     return this;
   }
 

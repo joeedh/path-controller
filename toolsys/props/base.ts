@@ -1,9 +1,17 @@
 import * as util from "../../util/util";
-import { PropTypes, PropFlags } from "../toolprop_abstract";
+import { PropTypes } from "../toolprop_abstract";
 import { Access, ACCESS_MASK, packAccess, unpackAccess } from "./access";
 import type { Category, CategoryClass, CategoryOptions, ValueOf, WithMember } from "./category";
+import { FLAG_BITS } from "./flag_bits";
 import type { Integer, Numeric, UnitSpec } from "./numeric";
-import { hintMask, packHints, savedField, takeSavedFields, unpackHints } from "./saved_fields";
+import {
+  hintMask,
+  loadSubtype,
+  packHints,
+  savedField,
+  takeSavedFields,
+  unpackHints,
+} from "./saved_fields";
 import nstructjs from "../../util/struct";
 import type { StructReader } from "../../util/nstructjs";
 import type { JSONAny } from "../../controller";
@@ -21,10 +29,6 @@ export type FlagsDef = Record<string, number>;
 export type IconMap = Record<string, number>;
 export type DescriptionMap = Record<string, string>;
 export type UINameMap = Record<string, string>;
-
-export const PropSubTypes: Record<string, number> = {
-  COLOR: 1,
-};
 
 export type CallbackFn = (this: ToolProperty<unknown>, arg1?: unknown, arg2?: unknown) => void;
 
@@ -146,11 +150,10 @@ const members = (prop: object) => prop as Record<string, Category | undefined>;
 export interface PropertyOptions<TYPE extends number = number> {
   /** Defaults to the class's `PROP_TYPE_ID`. */
   type?: TYPE;
-  subtype?: number;
   apiname?: string;
   uiname?: string;
   description?: string;
-  /** Added to `SAVE_LAST_VALUE`, which is set unless `saveLastValue` is false. */
+  /** The bits an app keeps in `flag`. What path.ux knows of a property has an option of its own. */
   flag?: number;
   icon?: number;
   /** The icon of the unchecked state. Defaults to `icon`. */
@@ -193,7 +196,7 @@ ToolProperty {
   apiname        : string | ""+this.apiname;
   type           : int;
   flag           : int;
-  subtype       ?: int | this.subtype ? this.subtype : 0;
+  subtype       ?: int | this._savedField("subtype");
   icon           : int;
   icon2          : int;
   baseUnit       : string | this._savedField("baseUnit");
@@ -214,7 +217,6 @@ ToolProperty {
 
   static PROP_TYPE_ID: number;
 
-  subtype: number | undefined;
   wasSet: boolean;
   apiname: string | undefined;
   uiname: string | undefined;
@@ -243,7 +245,6 @@ ToolProperty {
 
     this.data = undefined as T;
     this.type = given.type ?? (cls.PROP_TYPE_ID as TYPE);
-    this.subtype = given.subtype;
 
     if (!cls.categories.includes(Access)) {
       throw new Error(`${cls.name}.categories must include Access`);
@@ -269,7 +270,7 @@ ToolProperty {
 
     // before the categories' own options, which win over a bit
     if (given.flag !== undefined) {
-      this.flag = given.flag | PropFlags.SAVE_LAST_VALUE;
+      this.flag = given.flag | FLAG_BITS.SAVE_LAST_VALUE;
     }
     if (options) {
       for (const category of categories) {
@@ -280,7 +281,10 @@ ToolProperty {
     this.callbacks = {};
   }
 
-  /** The property's flags as `PropFlags` bits, which is how a file holds them. */
+  /**
+   * `access` and the hints of the categories as one number, which is how a file holds them. An app
+   * can keep bits of its own here, from `1 << 22` up. Read `access` and `ui` for everything else.
+   */
   get flag(): number {
     return packAccess(this.access) | packHints(this) | this._otherFlags;
   }
@@ -532,7 +536,7 @@ ToolProperty {
     const numeric = members(this).numeric as Numeric | undefined;
     return {
       type       : this.type,
-      subtype    : this.subtype,
+      subtype    : savedField(this, "subtype") || undefined,
       apiname    : this.apiname,
       uiname     : this.uiname,
       description: this.description,
@@ -547,7 +551,7 @@ ToolProperty {
 
   loadJSON(obj: Record<string, unknown>): this {
     this.type = obj.type as TYPE;
-    this.subtype = obj.subtype as number | undefined;
+    loadSubtype(this, obj.subtype);
     this.apiname = obj.apiname as string | undefined;
     this.uiname = obj.uiname as string | undefined;
     this.description = obj.description as string | undefined;
@@ -580,8 +584,6 @@ ToolProperty {
     b.description = this.description;
     b.icon = this.icon;
     b.icon2 = this.icon2;
-
-    b.subtype = this.subtype;
 
     b._otherFlags = this._otherFlags;
     for (const { key } of (this.constructor as typeof ToolProperty).categories) {
