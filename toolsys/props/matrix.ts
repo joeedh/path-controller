@@ -1,7 +1,7 @@
 import { Matrix4 } from "../../util/vectormath";
 import { PropTypes } from "../toolprop_abstract";
 import nstructjs from "../../util/struct";
-import { ToolProperty } from "./base";
+import { ToolProperty, type PropertyOptions } from "./base";
 
 export class Mat4Property extends ToolProperty<Matrix4, PropTypes["MATRIX4"]> {
   static STRUCT = nstructjs.inlineRegister(
@@ -14,9 +14,9 @@ toolprop.Mat4Property {
   );
   static PROP_TYPE_ID = PropTypes.MATRIX4;
 
-  constructor(data?: unknown, apiname?: string, uiname?: string, description?: string) {
-    super({ type: PropTypes.MATRIX4, apiname, uiname, description });
-    this.data = new Matrix4(data as Matrix4 | number[] | undefined);
+  constructor(value?: unknown, options?: PropertyOptions<PropTypes["MATRIX4"]>) {
+    super(options);
+    this.data = new Matrix4(value as Matrix4 | number[] | undefined);
   }
 
   calcMemSize(): number {

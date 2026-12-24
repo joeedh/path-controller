@@ -2,6 +2,8 @@ import * as util from "../../util/util";
 import { PropTypes, PropFlags } from "../toolprop_abstract";
 import { Access, ACCESS_MASK, packAccess, unpackAccess } from "./access";
 import type { Category, CategoryClass, CategoryOptions, ValueOf, WithMember } from "./category";
+import type { Integer, Numeric, UnitSpec } from "./numeric";
+import { hintMask, packHints, savedField, takeSavedFields, unpackHints } from "./saved_fields";
 import nstructjs from "../../util/struct";
 import type { StructReader } from "../../util/nstructjs";
 import type { JSONAny } from "../../controller";
@@ -19,48 +21,6 @@ export type FlagsDef = Record<string, number>;
 export type IconMap = Record<string, number>;
 export type DescriptionMap = Record<string, string>;
 export type UINameMap = Record<string, string>;
-
-export type NumberConstraintBase =
-  | "range"
-  | "expRate"
-  | "step"
-  | "uiRange"
-  | "displayUnit"
-  | "baseUnit"
-  | "stepIsRelative"
-  | "slideSpeed"
-  | "sliderDisplayExp";
-export type IntegerConstraint = NumberConstraintBase | "radix";
-export type FloatConstraint = NumberConstraintBase | "decimalPlaces";
-export type NumberConstraint = IntegerConstraint | FloatConstraint;
-
-export const NumberConstraintsBase: Set<NumberConstraintBase> = new Set<NumberConstraintBase>([
-  "range",
-  "expRate",
-  "step",
-  "uiRange",
-  "baseUnit",
-  "displayUnit",
-  "stepIsRelative",
-  "slideSpeed",
-  "sliderDisplayExp",
-]);
-
-export const IntegerConstraints: Set<IntegerConstraint> = new Set<IntegerConstraint>(
-  (["radix"] as IntegerConstraint[]).concat(util.list(NumberConstraintsBase) as IntegerConstraint[])
-);
-
-export const FloatConstrinats: Set<FloatConstraint> = new Set<FloatConstraint>(
-  (["decimalPlaces"] as FloatConstraint[]).concat(
-    util.list(NumberConstraintsBase) as FloatConstraint[]
-  )
-);
-
-export const NumberConstraints: Set<NumberConstraint> = new Set<NumberConstraint>(
-  (util.list(IntegerConstraints) as NumberConstraint[]).concat(
-    util.list(FloatConstrinats) as NumberConstraint[]
-  )
-);
 
 export const PropSubTypes: Record<string, number> = {
   COLOR: 1,
@@ -94,12 +54,6 @@ export const MakeUINameWordMap: Record<string, string> = {
   props: "properties",
   res  : "resource",
 };
-
-// XX todo: investivate (i.e. test) dynamic binding of var vs let
-// eslint-disable-next-line no-var
-export var defaultRadix: number = 10;
-// eslint-disable-next-line no-var
-export var defaultDecimalPlaces: number = 4;
 
 export class OnceTag {
   cb: CallbackFn;
@@ -228,6 +182,8 @@ export class ToolProperty<
    * its own list includes `Access` in it.
    */
   static categories: readonly CategoryClass[] = [Access];
+  /** By category key, the fields that this class starts with a default of its own. */
+  static categoryDefaults: Readonly<Record<string, object>> = {};
   declare access: Access;
 
   static STRUCT = nstructjs.inlineRegister(
@@ -240,16 +196,16 @@ ToolProperty {
   subtype       ?: int | this.subtype ? this.subtype : 0;
   icon           : int;
   icon2          : int;
-  baseUnit       : string | ""+this.baseUnit;
-  displayUnit    : string | ""+this.displayUnit;
-  range          : array(float) | this.range ? this.range : [-1e17, 1e17];
-  uiRange        : array(float) | this.uiRange ? this.uiRange : [-1e17, 1e17];
+  baseUnit       : string | this._savedField("baseUnit");
+  displayUnit    : string | this._savedField("displayUnit");
+  range          : array(float) | this._savedField("range");
+  uiRange        : array(float) | this._savedField("uiRange");
   description    : string;
-  stepIsRelative : bool;
-  step           : float;
-  expRate        : float;
-  radix          : float;
-  decimalPlaces  : int;
+  stepIsRelative : bool | this._savedField("stepIsRelative");
+  step           : float | this._savedField("step");
+  expRate        : float | this._savedField("expRate");
+  radix          : float | this._savedField("radix");
+  decimalPlaces  : int | this._savedField("decimalPlaces");
   uiname         : string | this.uiname || this.apiname || "";
   wasSet         : bool;
   schemaVersion  : int;        
@@ -270,18 +226,6 @@ ToolProperty {
 
   schemaVersion = TOOLPROP_SCHEMA_VERSION;
 
-  decimalPlaces: number;
-  radix: number;
-  step: number;
-
-  range: [number, number] | undefined;
-  uiRange: [number, number] | undefined;
-  baseUnit: string | undefined;
-  displayUnit: string | undefined;
-  stepIsRelative: boolean;
-  expRate: number;
-  slideSpeed: number;
-
   callbacks: Record<string, (CallbackFn | OnceTag)[]>;
 
   /* These are used in subclasses but accessed generically */
@@ -292,9 +236,9 @@ ToolProperty {
   dataref?: unknown;
   datapath?: string;
 
-  constructor(options: OptionsOf<C, TYPE> = {} as OptionsOf<C, TYPE>) {
+  constructor(options?: OptionsOf<C, TYPE>) {
     // the options of the base class, which are there whatever `C` is
-    const given: PropertyOptions<TYPE> = options;
+    const given: PropertyOptions<TYPE> = options ?? {};
     const cls = this.constructor as typeof ToolProperty;
 
     this.data = undefined as T;
@@ -306,7 +250,11 @@ ToolProperty {
     }
     const categories = cls.categories.map((c) => new c());
     for (let i = 0; i < categories.length; i++) {
-      members(this)[cls.categories[i].key] = categories[i];
+      const { key } = cls.categories[i];
+      members(this)[key] = categories[i];
+      if (key in cls.categoryDefaults) {
+        categories[i].load(cls.categoryDefaults[key]);
+      }
     }
 
     //is false if this property still has its default value,
@@ -320,32 +268,27 @@ ToolProperty {
     this.icon2 = given.icon2 ?? this.icon;
 
     // before the categories' own options, which win over a bit
-    this.flag = (given.flag ?? 0) | PropFlags.SAVE_LAST_VALUE;
-    for (const category of categories) {
-      category.assign(options);
+    if (given.flag !== undefined) {
+      this.flag = given.flag | PropFlags.SAVE_LAST_VALUE;
     }
-
-    //remember to update NumberConstraintsBase et al when adding new number
-    //constraints
-
-    this.decimalPlaces = defaultDecimalPlaces;
-    this.radix = defaultRadix;
-    this.step = 0.05;
-    this.stepIsRelative = false;
-    this.expRate = 1.33;
-    this.slideSpeed = 1.0;
+    if (options) {
+      for (const category of categories) {
+        category.assign(options);
+      }
+    }
 
     this.callbacks = {};
   }
 
   /** The property's flags as `PropFlags` bits, which is how a file holds them. */
   get flag(): number {
-    return packAccess(this.access) | this._otherFlags;
+    return packAccess(this.access) | packHints(this) | this._otherFlags;
   }
 
   set flag(flag: number) {
     unpackAccess(this.access, flag);
-    this._otherFlags = flag & ~ACCESS_MASK;
+    unpackHints(this, flag);
+    this._otherFlags = flag & ~(ACCESS_MASK | hintMask(this));
   }
 
   /**
@@ -379,14 +322,6 @@ ToolProperty {
 
   static getClass(type: number) {
     return PropClasses[type];
-  }
-
-  static setDefaultRadix(n: number): void {
-    defaultRadix = n;
-  }
-
-  static setDefaultDecimalPlaces(n: number): void {
-    defaultDecimalPlaces = n;
   }
 
   static makeUIName(name: string): string {
@@ -594,6 +529,7 @@ ToolProperty {
   }
 
   toJSON(): JSONAny {
+    const numeric = members(this).numeric as Numeric | undefined;
     return {
       type       : this.type,
       subtype    : this.subtype,
@@ -603,9 +539,9 @@ ToolProperty {
       flag       : this.flag,
       icon       : this.icon,
       data       : this.data,
-      range      : this.range,
-      uiRange    : this.uiRange,
-      step       : this.step,
+      range      : numeric?.range,
+      uiRange    : numeric?.uiRange,
+      step       : savedField(this, "step"),
     };
   }
 
@@ -645,9 +581,7 @@ ToolProperty {
     b.icon = this.icon;
     b.icon2 = this.icon2;
 
-    b.baseUnit = this.baseUnit;
     b.subtype = this.subtype;
-    b.displayUnit = this.displayUnit;
 
     b._otherFlags = this._otherFlags;
     for (const { key } of (this.constructor as typeof ToolProperty).categories) {
@@ -671,22 +605,22 @@ ToolProperty {
     return ret as this;
   }
 
+  // The setters of a category do nothing on a property without it
+
   setStep(step: number): this {
-    this.step = step;
+    this.fieldsOf<Numeric>("numeric").step = step;
     return this;
   }
 
   getStep(value: number = 1.0): number {
-    if (this.stepIsRelative) {
-      return ToolProperty.calcRelativeStep(this.step, value);
-    } else {
-      return this.step;
-    }
+    const { step = 0, stepIsRelative } = this.fieldsOf<Numeric>("numeric");
+    return stepIsRelative ? ToolProperty.calcRelativeStep(step, value) : step;
   }
 
   setRelativeStep(step: number): this {
-    this.step = step;
-    this.stepIsRelative = true;
+    const numeric = this.fieldsOf<Numeric>("numeric");
+    numeric.step = step;
+    numeric.stepIsRelative = true;
     return this;
   }
 
@@ -695,32 +629,7 @@ ToolProperty {
       throw new Error("min and/or max cannot be undefined");
     }
 
-    this.range = [min, max] as [number, number];
-    return this;
-  }
-
-  noUnits(): this {
-    this.baseUnit = this.displayUnit = "none";
-    return this;
-  }
-
-  setBaseUnit(unit: string): this {
-    this.baseUnit = unit;
-    return this;
-  }
-
-  setDisplayUnit(unit: string): this {
-    this.displayUnit = unit;
-    return this;
-  }
-
-  setUnit(unit: string): this {
-    this.baseUnit = this.displayUnit = unit;
-    return this;
-  }
-
-  setFlag(f: number, combine: boolean = false): this {
-    this.flag = combine ? this.flag | f : f;
+    this.fieldsOf<Numeric>("numeric").range = [min, max];
     return this;
   }
 
@@ -729,7 +638,65 @@ ToolProperty {
       throw new Error("min and/or max cannot be undefined");
     }
 
-    this.uiRange = [min, max] as [number, number];
+    this.fieldsOf<Numeric>("numeric").uiRange = [min, max];
+    return this;
+  }
+
+  setExpRate(exp: number): this {
+    this.fieldsOf<Numeric>("numeric").expRate = exp;
+    return this;
+  }
+
+  setSlideSpeed(speed: number): this {
+    this.fieldsOf<Numeric>("numeric").slideSpeed = speed;
+    return this;
+  }
+
+  setSliderDisplayExp(exp: number): this {
+    this.fieldsOf<Numeric>("numeric").sliderDisplayExp = exp;
+    return this;
+  }
+
+  setDecimalPlaces(places: number): this {
+    this.fieldsOf<Numeric>("numeric").decimalPlaces = places;
+    return this;
+  }
+
+  uniformSlider(state: boolean = true): this {
+    this.fieldsOf<Numeric>("numeric").ui?.assign({ uniformSlider: state });
+    return this;
+  }
+
+  setRadix(radix: number): this {
+    this.fieldsOf<Integer>("integer").radix = radix;
+    return this;
+  }
+
+  noUnits(): this {
+    return this.setUnit("none");
+  }
+
+  setBaseUnit(unit: string): this {
+    this.fieldsOf<UnitSpec>("units").base = unit;
+    return this;
+  }
+
+  setDisplayUnit(unit: string): this {
+    this.fieldsOf<UnitSpec>("units").display = unit;
+    return this;
+  }
+
+  setUnit(unit: string): this {
+    return this.setBaseUnit(unit).setDisplayUnit(unit);
+  }
+
+  /** The category under `key`, or an object that nothing reads. */
+  private fieldsOf<C extends Category<any>>(key: string): Partial<C> {
+    return (members(this)[key] as C | undefined) ?? {};
+  }
+
+  setFlag(f: number, combine: boolean = false): this {
+    this.flag = combine ? this.flag | f : f;
     return this;
   }
 
@@ -756,23 +723,18 @@ ToolProperty {
     return this;
   }
 
+  // needed by the STRUCT script
+  _savedField(name: Parameters<typeof savedField>[1]): unknown {
+    return savedField(this, name);
+  }
+
   loadSTRUCT(reader: StructReader<this>): void {
     // catch old files without a schemaVersion
     // (this can bite on binary files).
     this.schemaVersion = 0;
     reader(this);
 
-    if (this.uiRange?.[0] === -1e17 && this.uiRange[1] === 1e17) {
-      this.uiRange = undefined;
-    }
-
-    if (this.baseUnit === "undefined") {
-      this.baseUnit = undefined;
-    }
-
-    if (this.displayUnit === "undefined") {
-      this.displayUnit = undefined;
-    }
+    takeSavedFields(this);
 
     // An unset name is written through ""+, so it arrives as the string "undefined". A widget
     // labelling itself from uiname would print that word.

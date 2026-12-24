@@ -49,7 +49,7 @@ import { DataPathSetOp } from "./controller_ops";
 import { Curve1DProperty } from "../curve/curve1d_toolprop";
 import type { KeyMap } from "../util/simple_events";
 import type { Vector2Like, Vector3Like, Vector4Like } from "../util/vectormath";
-import { isVecProperty, ToolPropertyTypes } from "../toolsys";
+import { ToolPropertyTypes, Vector } from "../toolsys";
 import type { Curve1D } from "../curve/curve1d";
 
 import {
@@ -423,7 +423,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   }
 
   vec2(path: string, apiname: string, uiname?: string, description?: string) {
-    const prop = new toolprop.Vec2Property(undefined, apiname, uiname, description);
+    const prop = new toolprop.Vec2Property(undefined, { apiname, uiname, description });
 
     const dpath = new DataPath<CTX, Vector2Like, STRUCT>(path, apiname, prop);
     this.add(dpath);
@@ -431,7 +431,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   }
 
   vec3(path: string, apiname: string, uiname?: string, description?: string) {
-    const prop = new toolprop.Vec3Property(undefined, apiname, uiname, description);
+    const prop = new toolprop.Vec3Property(undefined, { apiname, uiname, description });
     //prop.uiname = uiname;
 
     const dpath = new DataPath<CTX, Vector3Like, STRUCT>(path, apiname, prop);
@@ -440,7 +440,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   }
 
   vec4(path: string, apiname: string, uiname?: string, description?: string) {
-    const prop = new toolprop.Vec4Property(undefined, apiname, uiname, description);
+    const prop = new toolprop.Vec4Property(undefined, { apiname, uiname, description });
     //prop.uiname = uiname;
 
     const dpath = new DataPath<CTX, Vector4Like, STRUCT>(path, apiname, prop);
@@ -449,7 +449,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   }
 
   float(path: string, apiname: string, uiname?: string, description?: string) {
-    const prop = new toolprop.FloatProperty(0, apiname, uiname, description);
+    const prop = new toolprop.FloatProperty(0, { apiname, uiname, description });
 
     const dpath = new DataPath<CTX, number, STRUCT>(path, apiname, prop);
     this.add(dpath);
@@ -483,7 +483,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
 
   int(path: string, apiname: string, uiname?: string, description?: string, prop?: IntProperty) {
     if (!prop) {
-      prop = new toolprop.IntProperty(0, apiname, uiname, description);
+      prop = new toolprop.IntProperty(0, { apiname, uiname, description });
     }
 
     const dpath = new DataPath<CTX, number, STRUCT>(path, apiname, prop);
@@ -1675,22 +1675,16 @@ An example of a more complicated expression might be:
         }
 
         p.expect("RSBRACKET");
-      } else if (t.type === "LSBRACKET" && prop !== undefined && isVecProperty(prop)) {
+      } else if (
+        t.type === "LSBRACKET" &&
+        prop instanceof ToolProperty &&
+        (prop as ToolProperty).has(Vector)
+      ) {
         p.expect("LSBRACKET");
         const num = p.expect("NUM");
         p.expect("RSBRACKET");
 
         subkey = num;
-
-        if (
-          prop !== undefined &&
-          !(
-            (prop as ToolProperty).type &
-            (PropTypes.VEC2 | PropTypes.VEC3 | PropTypes.VEC4 | PropTypes.QUAT)
-          )
-        ) {
-          lastobj = obj;
-        }
 
         obj = obj[num];
       } else if (t.type === "LSBRACKET") {

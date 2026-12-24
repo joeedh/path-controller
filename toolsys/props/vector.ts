@@ -2,40 +2,74 @@ import { Vector2, Vector3, Vector4, Quat } from "../../util/vectormath";
 import { PropTypes } from "../toolprop_abstract";
 import nstructjs from "../../util/struct";
 import type { StructReader } from "../../util/nstructjs";
-import type { Vector2Like, Vector3Like, Vector4Like } from "../../controller";
-import { ToolProperty, PropSubTypes } from "./base";
-import { FloatPropertyBase } from "./number";
+import type { JSONAny, Vector2Like, Vector3Like, Vector4Like } from "../../controller";
+import { ToolProperty, PropSubTypes, type OptionsOf } from "./base";
+import { Access } from "./access";
+import type { CategoryClass } from "./category";
 import { EnumKeyPair } from "./enum";
+import { Numeric, Quaternion, UnitSpec, Vector } from "./numeric";
+import { addNumberJSON, loadNumberJSON, takeField } from "./saved_fields";
 
-export class VecPropertyBase<
+/** What the vector and quaternion properties do alike with their value. */
+abstract class VectorValue<
   T extends Vector2 | Vector3 | Vector4 | Quat,
   TYPE extends number,
-> extends FloatPropertyBase<T, TYPE> {
-  static STRUCT = nstructjs.inlineRegister(
-    this,
-    `
-    VecPropertyBase {
-      hasUniformSlider : bool | this.hasUniformSlider || false;
-      descriptions   : array(EnumKeyPair) | this._saveMap(this.descriptions) ;
-      iconmap        : array(EnumKeyPair) | this._saveMap(this.iconmap) ;
-    }`
-  );
+  C extends readonly CategoryClass[],
+> extends ToolProperty<T, TYPE, C> {
+  declare numeric: Numeric;
+  declare vector: Vector;
 
-  hasUniformSlider: boolean;
-  descriptions?: { [k: number]: string };
-  icons?: { [k: number]: number };
-
-  constructor(
-    type?: TYPE,
-    data?: unknown,
-    apiname?: string,
-    uiname?: string,
-    description?: string
-  ) {
-    super(type, undefined, apiname, uiname, description);
-
-    this.hasUniformSlider = false;
+  equals(b: this): boolean {
+    return (this.data as Vector4).vectorDistance(b.data as Vector4) < 0.00001;
   }
+
+  /** Keeps the target's vector and writes into it. */
+  copyTo(b: this): void {
+    super.copyTo(b);
+    (b.data as Vector4).load(this.data as Vector4);
+  }
+
+  setValue(v?: unknown): void {
+    (this.data as Vector4).load(v as Vector4);
+    super.setValue(v as T);
+  }
+
+  addIcons(icons: Record<number, number>): this {
+    this.vector.icons = { ...icons };
+    return this;
+  }
+
+  addDescriptions(descriptions: Record<number, string>): this {
+    this.vector.descriptions = { ...descriptions };
+    return this;
+  }
+}
+
+const VECTOR_CATEGORIES = [Access, Numeric, Vector, UnitSpec] as const;
+type VectorOptions<TYPE extends number> = OptionsOf<typeof VECTOR_CATEGORIES, TYPE>;
+
+/** What the scripts of the classes below share. `iconmap` has never held the icons. */
+const NUMBER_SCRIPT = `
+  range            : array(float) | this.numeric.range;
+  expRate          : float | this.numeric.expRate;
+  step             : float | this.numeric.step;
+  slideSpeed       : float | this.numeric.slideSpeed;
+  sliderDisplayExp : float | this.numeric.sliderDisplayExp;
+  decimalPlaces    : int | this.numeric.decimalPlaces;
+  decimalPlacesSet : bool | this.numeric.explicit.has("decimalPlaces");
+  hasUniformSlider : bool | this.numeric.ui.uniformSlider;
+  descriptions     : array(EnumKeyPair) | this._saveMap(this.vector.descriptions);
+  iconmap          : array(EnumKeyPair) | [];
+`;
+
+/** A vector that is not a rotation. */
+abstract class NumberVector<
+  T extends Vector2 | Vector3 | Vector4,
+  TYPE extends number,
+> extends VectorValue<T, TYPE, typeof VECTOR_CATEGORIES> {
+  static categories = VECTOR_CATEGORIES;
+
+  declare units: UnitSpec;
 
   setIsColor(): this {
     this.subtype = (this.subtype ?? 0) | PropSubTypes.COLOR;
@@ -43,204 +77,113 @@ export class VecPropertyBase<
   }
 
   calcMemSize(): number {
-    return super.calcMemSize() + (this.data as unknown as number[]).length * 8;
+    return super.calcMemSize() + (8 + this.vector.arity) * 8;
   }
 
-  equals(b: this): boolean {
-    const d1 = this.data;
-    return d1.vectorDistance(b.data as any) < 0.00001;
+  toJSON(): JSONAny {
+    return addNumberJSON(this, super.toJSON());
   }
 
-  uniformSlider(state: boolean = true): this {
-    this.hasUniformSlider = state;
+  loadJSON(obj: Record<string, unknown>): this {
+    super.loadJSON(obj);
+    loadNumberJSON(this, obj);
     return this;
   }
 
-  copyTo(b: this): void {
-    // save original b's vector instance
-    const origVec = b.data;
-    super.copyTo(b);
-    b.data = origVec;
-
-    // dumb TS error
-    b.data.load(this.data as any);
-
-    b.hasUniformSlider = this.hasUniformSlider;
-    b.descriptions = this.descriptions ? { ...this.descriptions } : undefined;
-    b.icons = this.icons ? { ...this.icons } : undefined;
+  // needed by the STRUCT scripts
+  _saveMap(map: Record<number, string> | undefined): EnumKeyPair[] {
+    return EnumKeyPair.saveMap(map);
   }
-
-  addIcons(iconmap: { [k: number]: number }) {
-    this.icons = { ...iconmap };
-    return this;
-  }
-
-  addDescriptions(descmap: { [k: number]: string }) {
-    this.descriptions = { ...descmap };
-    return this;
-  }
-
-  // needed by STRUCT script
-  _saveMap = EnumKeyPair.saveMap;
 
   loadSTRUCT(reader: StructReader<this>): void {
     super.loadSTRUCT(reader);
-    reader(this);
 
-    this.descriptions = EnumKeyPair.loadMap(this.descriptions as unknown as EnumKeyPair[]);
-    this.icons = EnumKeyPair.loadMap(this.icons as unknown as EnumKeyPair[]);
+    const uniformSlider = takeField(this, "hasUniformSlider") === true;
+    const descriptions = takeField(this, "descriptions") as EnumKeyPair[] | undefined;
+    takeField(this, "iconmap");
+
+    this.numeric.ui.load({ uniformSlider });
+    this.vector.load({ descriptions: EnumKeyPair.loadMap<number, string>(descriptions) });
   }
 }
 
-export class Vec2Property extends VecPropertyBase<Vector2, PropTypes["VEC2"]> {
+export class Vec2Property extends NumberVector<Vector2, PropTypes["VEC2"]> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
 toolprop.Vec2Property {
+  ${NUMBER_SCRIPT}
   data : vec2;
-}
-`
+}`
   );
   static PROP_TYPE_ID = PropTypes.VEC2;
+  static categoryDefaults = { vector: { arity: 2 } };
 
-  constructor(
-    data?: Vector2Like | number[],
-    apiname?: string,
-    uiname?: string,
-    description?: string
-  ) {
-    super(PropTypes.VEC2, undefined, apiname, uiname, description);
-
-    this.type = PropTypes.VEC2;
-    this.data = new Vector2(data as number[] | undefined);
-  }
-
-  setValue(v?: unknown): void {
-    (this.data as Vector2).load(v as unknown as number[]);
-
-    //do not trigger parent classes's setValue
-    ToolProperty.prototype.setValue.call(this, v as Vector2);
-  }
-
-  getValue(): Vector2 {
-    return this.data as Vector2;
-  }
-
-  copyTo(b: this): void {
-    const origData = b.data;
-    super.copyTo(b);
-
-    b.data = origData;
-    origData.load(this.data as Vector2);
+  constructor(value?: Vector2Like | number[], options?: VectorOptions<PropTypes["VEC2"]>) {
+    super(options);
+    this.data = new Vector2(value as number[] | undefined);
   }
 }
 
 ToolProperty.internalRegister(Vec2Property);
 
-export class Vec3Property extends VecPropertyBase<Vector3, PropTypes["VEC3"]> {
+export class Vec3Property extends NumberVector<Vector3, PropTypes["VEC3"]> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
 toolprop.Vec3Property {
+  ${NUMBER_SCRIPT}
   data : vec3;
-}
-`
+}`
   );
   static PROP_TYPE_ID = PropTypes.VEC3;
+  static categoryDefaults = { vector: { arity: 3 } };
 
-  constructor(
-    data?: Vector3Like | number[],
-    apiname?: string,
-    uiname?: string,
-    description?: string
-  ) {
-    super(PropTypes.VEC3, undefined, apiname, uiname, description);
-
-    this.type = PropTypes.VEC3;
-    this.data = new Vector3(data as number[] | undefined);
+  constructor(value?: Vector3Like | number[], options?: VectorOptions<PropTypes["VEC3"]>) {
+    super(options);
+    this.data = new Vector3(value as number[] | undefined);
   }
 
   isColor(): this {
-    this.subtype = PropSubTypes.COLOR;
-    return this;
-  }
-
-  setValue(v?: unknown): void {
-    (this.data as Vector3).load(v as unknown as number[]);
-
-    //do not trigger parent classes's setValue
-    ToolProperty.prototype.setValue.call(this, v as Vector3);
-  }
-
-  getValue(): Vector3 {
-    return this.data as Vector3;
+    return this.setIsColor();
   }
 }
 
 ToolProperty.internalRegister(Vec3Property);
 
-export class Vec4Property extends VecPropertyBase<Vector4, PropTypes["VEC4"]> {
+export class Vec4Property extends NumberVector<Vector4, PropTypes["VEC4"]> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
 toolprop.Vec4Property {
+  ${NUMBER_SCRIPT}
   data : vec4;
-}
-`
+}`
   );
   static PROP_TYPE_ID = PropTypes.VEC4;
+  static categoryDefaults = { vector: { arity: 4 } };
 
-  constructor(
-    data?: Vector4Like | number[],
-    apiname?: string,
-    uiname?: string,
-    description?: string
-  ) {
-    super(PropTypes.VEC4, undefined, apiname, uiname, description);
+  constructor(value?: Vector4Like | number[], options?: VectorOptions<PropTypes["VEC4"]>) {
+    super(options);
+    this.data = new Vector4(value as number[] | undefined);
+  }
 
-    this.type = PropTypes.VEC4;
-    this.data = new Vector4(data as number[] | undefined);
+  isColor(): this {
+    return this.setIsColor();
   }
 
   setValue(v?: unknown, w: number = 1.0): void {
-    const vec = v as unknown as number[];
-    const d = this.data as Vector4;
-    d.load(vec);
-
-    if (vec.length < 3) {
-      d[2] = 0.0;
-    }
-    if (vec.length < 4) {
-      d[3] = w;
-    }
-
-    //do not trigger parent classes's setValue
-    ToolProperty.prototype.setValue.call(this, d);
-  }
-
-  // set subtype to isColor and return this,
-  // used for chain.
-  isColor(): this {
-    this.subtype = PropSubTypes.COLOR;
-    return this;
-  }
-
-  getValue(): Vector4 {
-    return this.data as Vector4;
-  }
-
-  copyTo(b: this): void {
-    const data = b.data;
-    super.copyTo(b);
-
-    b.data = data;
-    (b.data as Vector4).load(this.data as Vector4);
+    const from = v as number[];
+    const [x, y, z = 0, given = w] = from;
+    super.setValue(from.length < 4 ? [x, y, z, given] : v);
   }
 }
 
 ToolProperty.internalRegister(Vec4Property);
 
-export class QuatProperty extends ToolProperty<Quat, PropTypes["QUAT"]> {
+const QUAT_CATEGORIES = [Access, Numeric, Vector, Quaternion] as const;
+
+export class QuatProperty extends VectorValue<Quat, PropTypes["QUAT"], typeof QUAT_CATEGORIES> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
@@ -250,37 +193,27 @@ toolprop.QuatProperty {
 `
   );
   static PROP_TYPE_ID = PropTypes.QUAT;
+  static categories = QUAT_CATEGORIES;
+  static categoryDefaults = { numeric: { step: 0.05 }, vector: { arity: 4 } };
+
+  declare quaternion: Quaternion;
 
   constructor(
-    data?: Vector4Like | Quat | number[],
-    apiname?: string,
-    uiname?: string,
-    description?: string
+    value?: Vector4Like | Quat | number[],
+    options?: OptionsOf<typeof QUAT_CATEGORIES, PropTypes["QUAT"]>
   ) {
-    super({ type: PropTypes.QUAT, apiname, uiname, description });
-    this.data = new Quat(data as number[] | undefined);
+    super(options);
+    this.data = new Quat(value as number[] | undefined);
   }
 
-  equals(b: this): boolean {
-    const d = this.data;
-    return d.vectorDistance(b.data as any) < 0.00001;
-  }
-
-  setValue(v?: Quat): void {
-    (this.data as Quat).load(v as unknown as number[]);
-    super.setValue(v);
-  }
-
-  getValue(): Quat {
-    return this.data as Quat;
-  }
-
-  copyTo(b: this): void {
-    const data = b.data;
-    super.copyTo(b);
-
-    b.data = data;
-    (b.data as unknown as Quat).load(this.data as Quat);
+  /** Leaves out a range that limits nothing, as it always has. */
+  toJSON(): JSONAny {
+    const json = super.toJSON();
+    const [min, max] = this.numeric.range;
+    if (min === -1e17 && max === 1e17) {
+      delete json.range;
+    }
+    return json;
   }
 }
 

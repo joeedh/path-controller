@@ -16,32 +16,36 @@ export interface Field<T> {
 
 export type FieldTable = Readonly<Record<string, Field<any>>>;
 
-/** The names of a category's own fields. */
-export type FieldName<C extends Category<any>> = Exclude<keyof C, keyof Category<any>> & string;
-/** The fields of a category, as plain values. */
-export type FieldValues<C extends Category<any>> = { [K in FieldName<C>]: C[K] };
-/** The table a category class gives as `static fields`: one entry for each field it declares. */
-export type FieldsOf<C extends Category<any>> = { readonly [K in FieldName<C>]: Field<C[K]> };
+/** The names of the fields that a set, or a category, declares itself. */
+export type FieldName<S extends FieldSet> = Exclude<keyof S, keyof Category<any>> & string;
+/** Those fields, as plain values. */
+export type FieldValues<S extends FieldSet> = { [K in FieldName<S>]: S[K] };
+/** The table a class gives as `static fields`: one entry for each field it declares. */
+export type FieldsOf<S extends FieldSet> = { readonly [K in FieldName<S>]: Field<S[K]> };
 
-/** A category class, as listed in a property class's `static categories`. */
-export interface CategoryClass<C extends Category<any> = Category<any>> {
-  new (): C;
-  readonly key: string;
+interface FieldSetClass<S extends FieldSet = FieldSet> {
+  new (): S;
   readonly fields: FieldTable;
 }
 
+/** A category class, as listed in a property class's `static categories`. */
+export interface CategoryClass<C extends Category<any> = Category<any>> extends FieldSetClass<C> {
+  readonly key: string;
+  readonly hints?: FieldSetClass;
+}
+
 function cloneValue<T>(value: T): T {
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
   if (Array.isArray(value)) {
     return value.slice() as T;
   }
   if (value instanceof Set) {
     return new Set(value) as T;
   }
-  if (typeof value === "object" && value !== null) {
-    const proto: unknown = Object.getPrototypeOf(value);
-    return proto === Object.prototype ? { ...value } : value;
-  }
-  return value;
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype ? { ...value } : value;
 }
 
 function parseAttr(type: FieldType, text: string): unknown {
@@ -72,27 +76,155 @@ export type CategoryOptions<K extends CategoryClass> = UnionToIntersection<
   K extends CategoryClass ? Partial<FieldValues<InstanceType<K>>> : never
 >;
 
-/** The category classes whose prototype already has its accessors. */
-const withAccessors = new WeakSet<object>();
+/** A class's field table, prepared for making many instances. */
+interface Layout {
+  readonly names: readonly string[];
+  readonly defaults: Readonly<Record<string, unknown>>;
+  /** The fields whose default is an object, which each instance needs a copy of. */
+  readonly objects: readonly string[];
+}
 
-function defineAccessors(cls: { prototype: object; fields: FieldTable }): void {
-  if (withAccessors.has(cls)) {
-    return;
+const layouts = new WeakMap<object, Layout>();
+
+/** Puts the accessors on a class's prototype the first time it is asked about the class. */
+function layoutOf(cls: { prototype: object; fields: FieldTable; hints?: FieldSetClass }): Layout {
+  const known = layouts.get(cls);
+  if (known) {
+    return known;
   }
-  withAccessors.add(cls);
 
-  for (const name in cls.fields) {
+  const names = Object.keys(cls.fields);
+  const defaults: Record<string, unknown> = {};
+  for (const name of names) {
+    defaults[name] = cls.fields[name].default;
     Object.defineProperty(cls.prototype, name, {
       configurable: true,
       enumerable  : true,
-      get(this: Category) {
+      get(this: FieldSet) {
         return this._values[name];
       },
-      set(this: Category, value: unknown) {
+      set(this: FieldSet, value: unknown) {
         this._values[name] = value;
         this.explicit.add(name);
       },
     });
+  }
+
+  const { hints } = cls;
+  if (hints) {
+    Object.defineProperty(cls.prototype, "ui", {
+      configurable: true,
+      get(this: Category) {
+        return (this._ui ??= new hints());
+      },
+    });
+  }
+
+  const objects = names.filter((name) => typeof defaults[name] === "object");
+  const layout = { names, defaults, objects };
+  layouts.set(cls, layout);
+  return layout;
+}
+
+/** Fields that each know whether they were chosen. */
+export abstract class FieldSet {
+  static readonly fields: FieldTable = {};
+
+  /**
+   * The fields that were chosen for this instance, by assigning them. The others hold a default,
+   * or a value from `load` or `merge`.
+   */
+  get explicit(): Set<string> {
+    return (this._explicit ??= new Set());
+  }
+
+  /** What the field accessors read and write. */
+  declare _values: Record<string, unknown>;
+  /** The names of the fields. */
+  declare _names: readonly string[];
+  /** Made when it is first asked for, since few instances have a choice to hold. */
+  declare _explicit: Set<string> | undefined;
+
+  constructor() {
+    const { names, defaults, objects } = layoutOf(new.target);
+    this._names = names;
+    this._values = { ...defaults };
+    this._explicit = undefined;
+    for (const name of objects) {
+      this._values[name] = cloneValue(defaults[name]);
+    }
+  }
+
+  /**
+   * The fields that the attributes of `dom` set. `from` is where an attribute that sets a part of
+   * a field gets the rest, usually the category of the property a widget shows.
+   */
+  static readAttrs<S extends FieldSet>(
+    this: FieldSetClass<S>,
+    dom: Element,
+    from: S = new this()
+  ): Partial<FieldValues<S>> {
+    const out: Record<string, unknown> = {};
+
+    for (const name in this.fields) {
+      const { type, attrs } = this.fields[name];
+      if (typeof attrs === "function") {
+        const value: unknown = attrs(dom, from._values[name]);
+        if (value !== undefined) {
+          out[name] = value;
+        }
+      } else if (attrs && dom.hasAttribute(name)) {
+        out[name] = parseAttr(type, dom.getAttribute(name)!);
+      }
+    }
+
+    return out as Partial<FieldValues<S>>;
+  }
+
+  /** Assigns the fields that `values` gives, as choices. Anything else in `values` is left alone. */
+  assign(values: Partial<FieldValues<this>>): this {
+    const given = values as Record<string, unknown>;
+    for (const name of this._names) {
+      if (given[name] !== undefined) {
+        this._values[name] = cloneValue(given[name]);
+        this.explicit.add(name);
+      }
+    }
+    return this;
+  }
+
+  /** Sets the fields that `values` has, without making them choices. */
+  load(values: Partial<FieldValues<this>>): this {
+    const given = values as Record<string, unknown>;
+    for (const name of this._names) {
+      if (name in given) {
+        this._values[name] = cloneValue(given[name]);
+      }
+    }
+    return this;
+  }
+
+  /** Takes a copy of `from`'s value for every field that was not chosen here. */
+  merge(from: this): void {
+    for (const name of this._names) {
+      if (!this._explicit?.has(name)) {
+        this._values[name] = cloneValue(from._values[name]);
+      }
+    }
+  }
+
+  /** Makes `target` the same as this, choices included. */
+  copyTo(target: this): void {
+    for (const name of this._names) {
+      target._values[name] = cloneValue(this._values[name]);
+    }
+    target._explicit = this._explicit && new Set(this._explicit);
+  }
+
+  copy(): this {
+    const ret = new (this.constructor as FieldSetClass<this>)();
+    this.copyTo(ret);
+    return ret;
   }
 }
 
@@ -114,108 +246,33 @@ function defineAccessors(cls: { prototype: object; fields: FieldTable }): void {
  * }
  * ```
  *
- * `V` is the type of value the category can be on.
+ * `V` is the type of value the category can be on. A category that has presentation hints names
+ * their class in `hints`, and its instances hold one as `ui`.
  */
-export abstract class Category<V = unknown> {
+export abstract class Category<V = unknown> extends FieldSet {
   /** The name a property holds its instance under. */
   static readonly key: string = "";
-  static readonly fields: FieldTable = {};
+  static readonly hints?: FieldSetClass;
 
   /** Carries `V` for the typechecker. There is no such field. */
   declare readonly valueType: V;
 
-  /**
-   * The fields that were chosen for this instance, by assigning them or by an attribute. The
-   * others hold a default, or a value from `load` or `merge`.
-   */
-  explicit = new Set<string>();
+  /** How a widget should show the property, for a category that has something to say on it. */
+  declare readonly ui: FieldSet | undefined;
+  /** Made when `ui` is first read. */
+  declare _ui: FieldSet | undefined;
 
-  /** What the field accessors read and write. */
-  _values: Record<string, unknown> = {};
-
-  constructor() {
-    defineAccessors(new.target);
-
-    const { fields } = this;
-    for (const name in fields) {
-      this._values[name] = cloneValue(fields[name].default);
-    }
-  }
-
-  /** The field table of this instance's class. */
-  get fields(): FieldTable {
-    return (this.constructor as CategoryClass).fields;
-  }
-
-  /**
-   * The fields that the attributes of `dom` set. `from` is where an attribute that sets a part of
-   * a field gets the rest, usually the category of the property a widget shows.
-   */
-  static readAttrs<C extends Category<any>>(
-    this: CategoryClass<C>,
-    dom: Element,
-    from: C = new this()
-  ): Partial<FieldValues<C>> {
-    const out: Record<string, unknown> = {};
-
-    for (const name in this.fields) {
-      const { type, attrs } = this.fields[name];
-      if (typeof attrs === "function") {
-        const value: unknown = attrs(dom, from._values[name]);
-        if (value !== undefined) {
-          out[name] = value;
-        }
-      } else if (attrs && dom.hasAttribute(name)) {
-        out[name] = parseAttr(type, dom.getAttribute(name)!);
-      }
-    }
-
-    return out as Partial<FieldValues<C>>;
-  }
-
-  /** Assigns the fields that `values` gives, as choices. Anything else in `values` is left alone. */
-  assign(values: Partial<FieldValues<this>>): this {
-    const given = values as Record<string, unknown>;
-    for (const name in this.fields) {
-      if (given[name] !== undefined) {
-        this._values[name] = given[name];
-        this.explicit.add(name);
-      }
-    }
-    return this;
-  }
-
-  /** Sets the fields that `values` has, without making them choices. */
-  load(values: Partial<FieldValues<this>>): this {
-    const given = values as Record<string, unknown>;
-    for (const name in this.fields) {
-      if (name in given) {
-        this._values[name] = given[name];
-      }
-    }
-    return this;
-  }
-
-  /** Takes a copy of `from`'s value for every field that was not chosen here. */
   merge(from: this): void {
-    for (const name in this.fields) {
-      if (!this.explicit.has(name)) {
-        this._values[name] = cloneValue(from._values[name]);
-      }
+    super.merge(from);
+    if (this._ui || from._ui) {
+      this.ui!.merge(from.ui!);
     }
   }
 
-  /** Makes `target` the same as this, choices included. */
   copyTo(target: this): void {
-    for (const name in this.fields) {
-      target._values[name] = cloneValue(this._values[name]);
+    super.copyTo(target);
+    if (this._ui || target._ui) {
+      this.ui!.copyTo(target.ui!);
     }
-    target.explicit = new Set(this.explicit);
-  }
-
-  copy(): this {
-    const ret = new (this.constructor as CategoryClass<this>)();
-    this.copyTo(ret);
-    return ret;
   }
 }

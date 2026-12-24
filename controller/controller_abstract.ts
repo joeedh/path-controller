@@ -3,12 +3,12 @@ import { print_stack } from "../util/util";
 import { PropFlags, PropTypes } from "../toolsys/toolprop_abstract";
 import {
   ToolPropertyTypes,
-  VecPropertyTypes,
-  isVecProperty,
   ToolDef,
   ToolOp,
   ToolProperty,
   ToolRefusedError,
+  Numeric,
+  Vector,
 } from "../toolsys";
 import { DataList, DataPath, DataPathError } from "./controller_base";
 import { defaultRegistry } from "../toolsys/toolregistry";
@@ -21,6 +21,12 @@ import { reportRefusal } from "../toolsys/refusal";
 import { activityOn, noteToolSpelling } from "../toolsys/activity";
 import type { DataAPI, DataStruct } from "./controller";
 import type { Screen } from "../../screen/FrameManager";
+
+/** A path's property can be a `DataList`, which has no categories. */
+/** The `Vector` of a property whose value has numbered components. */
+const vectorOf = (prop: unknown) =>
+  prop instanceof ToolProperty && prop.has(Vector) ? prop.vector : undefined;
+const isVector = (prop: unknown) => vectorOf(prop) !== undefined;
 
 export type ToolOpAny = ToolOp<any, any, any, any> | ToolOp;
 
@@ -456,20 +462,14 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
         throw new DataPathError("can't set curve data to nothing");
       }
 
-      let use_range: boolean | number = prop.type & (PropTypes.INT | PropTypes.FLOAT);
+      const number = prop as ToolProperty;
+      if (typeof val === "number" && number instanceof ToolProperty && number.has(Numeric)) {
+        const [min, max] = number.numeric.range;
+        const single = !isVector(prop) || res.subkey !== undefined;
 
-      use_range =
-        use_range ||
-        (res.subkey ? prop.type & (PropTypes.VEC2 | PropTypes.VEC3 | PropTypes.VEC4) : 0);
-      use_range = use_range && prop.range ? 1 : 0;
-      use_range =
-        use_range && prop.range !== undefined && !(prop.range[0] === 0.0 && prop.range[1] === 0.0)
-          ? 1
-          : 0;
-      use_range = use_range && typeof val === "number" ? 1 : 0;
-
-      if (use_range && prop.range !== undefined) {
-        val = Math.min(Math.max(val as number, prop.range[0]), prop.range[1]) as T;
+        if (single && !(min === 0 && max === 0)) {
+          val = Math.min(Math.max(val, min), max) as T;
+        }
       }
     }
 
@@ -497,13 +497,13 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
       } else {
         throw new DataPathError("Expected a number for a bitmask property");
       }
-    } else if (res.subkey !== undefined && isVecProperty(res.prop)) {
+    } else if (res.subkey !== undefined && isVector(res.prop)) {
       if (res.key !== "") {
         (res.obj[res.key] as Record<string, unknown>)[res.subkey] = val;
       } else {
         res.obj[res.subkey] = val;
       }
-    } else if (res.key === "" && isVecProperty(res.prop)) {
+    } else if (res.key === "" && isVector(res.prop)) {
       for (let i = 0; i < (res.obj as unknown as unknown[]).length; i++) {
         (res.obj as Record<number, unknown>)[i] = (val as Record<number, unknown>)[i];
       }
@@ -541,17 +541,11 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
     if (rdef.subkey !== undefined) {
       let subkey: string | number = rdef.subkey;
 
-      if (
-        prop.type !== undefined &&
-        prop.type & (PropTypes.VEC2 | PropTypes.VEC3 | PropTypes.VEC4)
-      ) {
-        if (typeof subkey === "string") {
-          subkey = parseInt(subkey);
-        }
-
-        const vecProp = prop as VecPropertyTypes;
-        if (vecProp.descriptions && subkey in vecProp.descriptions) {
-          return vecProp.descriptions[subkey];
+      const vector = vectorOf(prop);
+      if (vector) {
+        const description = vector.descriptions?.[Number(subkey)];
+        if (description !== undefined) {
+          return description;
         }
       } else if (prop.type === PropTypes.ENUM || prop.type === PropTypes.FLAG) {
         if (!(subkey in prop.values) && subkey in prop.keys) {
@@ -622,12 +616,7 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
 
     //resolvePath handles the case of vector properties with custom callbacks for us
     //(and possibly all the other cases too, need to check)
-    exec =
-      exec &&
-      !(
-        ret.prop?.type !== undefined &&
-        ret.prop.type & (PropTypes.VEC2 | PropTypes.VEC3 | PropTypes.VEC4 | PropTypes.QUAT)
-      );
+    exec = exec && !isVector(ret.prop);
 
     if (exec) {
       const prop = ret.prop!;

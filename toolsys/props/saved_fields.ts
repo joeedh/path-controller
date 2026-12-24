@@ -1,0 +1,175 @@
+import type { JSONAny } from "../../controller";
+import { PropFlags } from "../toolprop_abstract";
+import type { Integer, Numeric, UnitSpec } from "./numeric";
+
+// A file holds a property's fields side by side, as it did when they were fields of the property
+// class. This module moves them between that form and the categories.
+
+/** The categories of a property that this module knows. */
+interface Owner {
+  numeric?: Numeric;
+  integer?: Integer;
+  units?: UnitSpec;
+}
+
+const owner = (prop: object) => prop as Owner;
+
+/**
+ * What every property writes for these fields, whether or not it is a number. The values are for
+ * a property without the category that has the field.
+ */
+const WITHOUT_CATEGORY = {
+  baseUnit      : "undefined",
+  displayUnit   : "undefined",
+  range         : [-1e17, 1e17],
+  uiRange       : [-1e17, 1e17],
+  stepIsRelative: false,
+  step          : 0.05,
+  expRate       : 1.33,
+  radix         : 10,
+  decimalPlaces : 4,
+};
+
+type SavedField = keyof typeof WITHOUT_CATEGORY;
+
+/** The value of a field as a file holds it. The STRUCT scripts write through this. */
+export function savedField(prop: object, name: SavedField): unknown {
+  const { numeric, integer, units } = owner(prop);
+  let value: unknown;
+
+  switch (name) {
+    case "baseUnit":
+      value = units?.base;
+      break;
+    case "displayUnit":
+      value = units?.display;
+      break;
+    case "radix":
+      value = integer?.radix;
+      break;
+    default:
+      value = numeric?.[name];
+  }
+
+  return value ?? WITHOUT_CATEGORY[name];
+}
+
+const NUMERIC_FIELDS = [
+  "range",
+  "uiRange",
+  "step",
+  "stepIsRelative",
+  "expRate",
+  "slideSpeed",
+  "sliderDisplayExp",
+  "decimalPlaces",
+] as const;
+
+/** Removes a field that the reader put on the property itself, and answers its value. */
+export function takeField(prop: object, name: string): unknown {
+  const fields = prop as Record<string, unknown>;
+  const value = fields[name];
+  delete fields[name];
+  return value;
+}
+
+/** Moves the fields that the reader left on a property into its categories. */
+export function takeSavedFields(prop: object): void {
+  const { numeric, integer, units } = owner(prop);
+
+  for (const name of NUMERIC_FIELDS) {
+    let value = takeField(prop, name);
+    if (name === "uiRange" && Array.isArray(value) && value[0] === -1e17 && value[1] === 1e17) {
+      value = undefined;
+    } else if (value === undefined) {
+      continue;
+    }
+    numeric?.load({ [name]: value });
+  }
+
+  const radix = takeField(prop, "radix");
+  if (radix !== undefined) {
+    integer?.load({ radix: radix as number });
+  }
+
+  const unit = (name: string) => {
+    const value = takeField(prop, name) as string | undefined;
+    return value === "undefined" ? undefined : value;
+  };
+  units?.load({ base: unit("baseUnit"), display: unit("displayUnit") });
+
+  chooseDecimalPlaces(numeric, takeField(prop, "decimalPlacesSet"));
+}
+
+/** Leaves the choice as it is when `chosen` is not there, as in a file older than the field. */
+function chooseDecimalPlaces(numeric: Numeric | undefined, chosen: unknown): void {
+  if (chosen === true) {
+    numeric?.explicit.add("decimalPlaces");
+  } else if (chosen === false) {
+    numeric?.explicit.delete("decimalPlaces");
+  }
+}
+
+/** Adds to `json` what a number's `toJSON` has beyond any property's. */
+export function addNumberJSON(prop: object, json: JSONAny): JSONAny {
+  const { numeric, integer } = owner(prop);
+  json.expRate = numeric!.expRate;
+
+  if (integer) {
+    json.radix = integer.radix;
+  } else {
+    json.decimalPlaces = numeric!.decimalPlaces;
+    json.decimalPlacesSet = numeric!.explicit.has("decimalPlaces");
+  }
+  return json;
+}
+
+export function loadNumberJSON(prop: object, obj: Record<string, unknown>): void {
+  const { numeric, integer } = owner(prop);
+
+  for (const name of ["range", "step", "expRate"] as const) {
+    if (name in obj) {
+      numeric!.load({ [name]: obj[name] });
+    }
+  }
+  if ("ui_range" in obj) {
+    numeric!.load({ uiRange: obj.ui_range as [number, number] });
+  }
+
+  if (integer) {
+    integer.load({ radix: (obj.radix as number) || integer.radix });
+  } else {
+    numeric!.load({ decimalPlaces: (obj.decimalPlaces as number) || numeric!.decimalPlaces });
+    chooseDecimalPlaces(numeric, obj.decimalPlacesSet);
+  }
+}
+
+const { SIMPLE_SLIDER, FORCE_ROLLER_SLIDER, EDIT_AS_BASE_UNIT } = PropFlags;
+
+/** The bits of a property's flag that are held as presentation hints. */
+export function hintMask(prop: object): number {
+  const { numeric, units } = owner(prop);
+  return (numeric ? SIMPLE_SLIDER | FORCE_ROLLER_SLIDER : 0) | (units ? EDIT_AS_BASE_UNIT : 0);
+}
+
+export function packHints(prop: object): number {
+  const { numeric, units } = owner(prop);
+  const style = numeric?.ui.sliderStyle;
+
+  let flag = 0;
+  if (style === "simple") {
+    flag |= SIMPLE_SLIDER;
+  } else if (style === "roller") {
+    flag |= FORCE_ROLLER_SLIDER;
+  }
+  return units?.ui.editAsBaseUnit ? flag | EDIT_AS_BASE_UNIT : flag;
+}
+
+/** Sets the hints from the bits of `flag`, which do not say which hints were chosen. */
+export function unpackHints(prop: object, flag: number): void {
+  const { numeric, units } = owner(prop);
+  numeric?.ui.load({
+    sliderStyle: flag & FORCE_ROLLER_SLIDER ? "roller" : flag & SIMPLE_SLIDER ? "simple" : "auto",
+  });
+  units?.ui.load({ editAsBaseUnit: (flag & EDIT_AS_BASE_UNIT) !== 0 });
+}

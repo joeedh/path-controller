@@ -5,7 +5,7 @@ import { cachering } from "../util/util";
 import { ToolProperty } from "../toolsys/toolprop";
 import type { DataAPI, DataStruct } from "./controller";
 import type { ContextLike, ModelInterface } from "./controller_abstract";
-import { ToolPropertyTypes } from "../toolsys/allprops";
+import type { ToolPropertyTypes } from "../toolsys/toolprop";
 
 declare global {
   interface PathUXDebug {
@@ -47,12 +47,6 @@ export interface DataPathToolProperty extends ToolProperty {
   uiname: string;
   description: string;
 
-  setDecimalPlaces(n: number): this;
-  setSliderDisplayExp(f: number): this;
-  setExpRate(exp: number): this;
-  setSlideSpeed(f: number): this;
-  uniformSlider(state: boolean): this;
-  setRadix(radix: number): this;
   addIcons(iconmap: Record<string, number>): void;
   addIcons2(iconmap: Record<string, number>): void;
   addDescriptions(map: Record<string, string>): void;
