@@ -435,14 +435,14 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
 
         if (prop.type === PropTypes.FLAG) {
           if (val) {
-            val2 = (val2 as number) | prop.values[res.subkey];
+            val2 = (val2 as number) | prop.enum.values[res.subkey];
           } else {
-            val2 = (val2 as number) & ~prop.values[res.subkey];
+            val2 = (val2 as number) & ~prop.enum.values[res.subkey];
           }
 
           val = val2;
         } else if (prop.type === PropTypes.ENUM) {
-          val = prop.values[res.subkey!] as T;
+          val = prop.enum.values[res.subkey!] as T;
         } else {
           val2[res.subkey] = val;
           val = val2;
@@ -476,14 +476,14 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
     const old = res.obj[res.key];
 
     if (res.subkey !== undefined && res.prop?.type === PropTypes.ENUM) {
-      const ival = res.prop.values[res.subkey];
+      const ival = res.prop.enum.values[res.subkey];
 
       if (val) {
         res.obj[res.key] = ival;
       }
     } else if (res.prop?.type === PropTypes.FLAG) {
       if (res.subkey !== undefined) {
-        const ival = res.prop.values[res.subkey];
+        const ival = res.prop.enum.values[res.subkey];
 
         if (val) {
           res.obj[res.key] = (res.obj[res.key] as number) | ival;
@@ -548,11 +548,11 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
           return description;
         }
       } else if (prop.type === PropTypes.ENUM || prop.type === PropTypes.FLAG) {
-        if (!(subkey in prop.values) && subkey in prop.keys) {
-          subkey = prop.keys[subkey as keyof typeof prop.keys];
+        if (!(subkey in prop.enum.values) && subkey in prop.enum.keys) {
+          subkey = prop.enum.keys[subkey];
         }
-        if (prop.descriptions && subkey in prop.descriptions) {
-          return prop.descriptions[subkey];
+        if (subkey in prop.enum.descriptions) {
+          return prop.enum.descriptions[subkey];
         }
       } else if (prop.type === PropTypes.PROPLIST) {
         const val = rdef.value;
@@ -632,15 +632,15 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
       }
 
       if (prop.type === PropTypes.ENUM || prop.type === PropTypes.FLAG) {
-        if (typeof val === "string" && val in prop.values) {
-          val = prop.values[val as keyof typeof prop.values];
+        if (typeof val === "string" && val in prop.enum.values) {
+          val = prop.enum.values[val];
         }
       }
 
       if (ret.subkey && prop.type === PropTypes.ENUM) {
-        val = val === prop.values[ret.subkey];
+        val = val === prop.enum.values[ret.subkey];
       } else if (ret.subkey && prop.type === PropTypes.FLAG) {
-        val = (val as number) & prop.values[ret.subkey];
+        val = (val as number) & prop.enum.values[ret.subkey];
       }
 
       return val as T;

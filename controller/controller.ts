@@ -415,7 +415,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   }
 
   bool(path: string, apiname: string, uiname?: string, description?: string) {
-    const prop = new toolprop.BoolProperty(undefined, apiname, uiname, description);
+    const prop = new toolprop.BoolProperty(undefined, { apiname, uiname, description });
 
     const dpath = new DataPath<CTX, boolean, STRUCT>(path, apiname, prop);
     this.add(dpath);
@@ -457,8 +457,8 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   }
 
   textblock(path: string, apiname: string, uiname?: string, description?: string) {
-    const prop = new toolprop.StringProperty(undefined, apiname, uiname, description);
-    prop.multiLine = true;
+    const prop = new toolprop.StringProperty(undefined, { apiname, uiname, description });
+    prop.setMultiline(true);
 
     const dpath = new DataPath<CTX, string, STRUCT>(path, apiname, prop);
     this.add(dpath);
@@ -466,7 +466,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   }
 
   report(path: string, apiname: string, uiname?: string, description?: string) {
-    const prop = new toolprop.ReportProperty(undefined, apiname, uiname, description);
+    const prop = new toolprop.ReportProperty(undefined, { apiname, uiname, description });
 
     const dpath = new DataPath<CTX, string, STRUCT>(path, apiname, prop);
     this.add(dpath);
@@ -474,7 +474,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   }
 
   string(path: string, apiname: string, uiname?: string, description?: string) {
-    const prop = new toolprop.StringProperty(undefined, apiname, uiname, description);
+    const prop = new toolprop.StringProperty(undefined, { apiname, uiname, description });
 
     const dpath = new DataPath<CTX, string, STRUCT>(path, apiname, prop);
     this.add(dpath);
@@ -492,11 +492,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   }
 
   curve1d(path: string, apiname: string, uiname?: string, description?: string) {
-    const prop = new Curve1DProperty(undefined);
-
-    prop.apiname = apiname;
-    prop.uiname = uiname;
-    prop.description = description;
+    const prop = new Curve1DProperty(undefined, { apiname, uiname, description });
 
     const dpath = new DataPath<CTX, Curve1D, STRUCT>(path, apiname, prop);
     this.add(dpath);
@@ -509,7 +505,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
     if (enumdef instanceof toolprop.EnumProperty) {
       prop = enumdef;
     } else {
-      prop = new toolprop.EnumProperty(undefined, enumdef, apiname, uiname, description);
+      prop = new toolprop.EnumProperty(undefined, { enum: enumdef, apiname, uiname, description });
     }
 
     const dpath = new DataPath<CTX, number, STRUCT>(path, apiname, prop);
@@ -536,7 +532,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
     let prop;
 
     if (enumdef === undefined || !(enumdef instanceof toolprop.ToolProperty)) {
-      prop = new toolprop.FlagProperty(undefined, enumdef, apiname, uiname, description);
+      prop = new toolprop.FlagProperty(undefined, { enum: enumdef, apiname, uiname, description });
     } else {
       prop = enumdef;
     }
@@ -1514,7 +1510,7 @@ An example of a more complicated expression might be:
             }
 
             if (typeof obj === "string" && prop.type & (PropTypes.ENUM | PropTypes.FLAG)) {
-              obj = prop.values[obj];
+              obj = prop.enum.values[obj];
             }
           } else {
             fakeprop.ctx = ctx;
@@ -1573,15 +1569,15 @@ An example of a more complicated expression might be:
         const val1 = val;
 
         if (typeof val == "string") {
-          val = (prop as toolprop.EnumProperty).values[val];
+          val = (prop as toolprop.EnumProperty).enum.values[val];
         }
 
         if (val === undefined) {
           throw new DataPathError("unknown value " + val1);
         }
 
-        if (val in (prop as toolprop.EnumProperty).keys) {
-          subkey = (prop as toolprop.EnumProperty).keys[val];
+        if (val in (prop as toolprop.EnumProperty).enum.keys) {
+          subkey = (prop as toolprop.EnumProperty).enum.keys[val];
         }
 
         key = dpath.path;
@@ -1601,15 +1597,15 @@ An example of a more complicated expression might be:
         const val1 = val;
 
         if (typeof val == "string") {
-          val = (prop as toolprop.EnumProperty).values[val];
+          val = (prop as toolprop.EnumProperty).enum.values[val];
         }
 
         if (val === undefined) {
           throw new DataPathError("unknown value " + val1);
         }
 
-        if (val in (prop as toolprop.EnumProperty).keys) {
-          subkey = (prop as toolprop.EnumProperty).keys[val];
+        if (val in (prop as toolprop.EnumProperty).enum.keys) {
+          subkey = (prop as toolprop.EnumProperty).enum.keys[val];
         }
 
         key = dpath.path;
@@ -1631,16 +1627,16 @@ An example of a more complicated expression might be:
         const enumProp = prop as toolprop.EnumProperty;
 
         if (typeof val == "string") {
-          val = enumProp.values[val];
+          val = enumProp.enum.values[val];
         }
 
         if (val === undefined) {
-          console.warn(inpath, enumProp.values, val1, prop);
+          console.warn(inpath, enumProp.enum.values, val1, prop);
           throw new DataPathError("unknown value " + val1);
         }
 
-        if (val in enumProp.keys) {
-          subkey = enumProp.keys[val];
+        if (val in enumProp.enum.keys) {
+          subkey = enumProp.enum.keys[val];
         }
 
         let bitfield;

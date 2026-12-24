@@ -16,8 +16,12 @@ export interface Field<T> {
 
 export type FieldTable = Readonly<Record<string, Field<any>>>;
 
-/** The names of the fields that a set, or a category, declares itself. */
-export type FieldName<S extends FieldSet> = Exclude<keyof S, keyof Category<any>> & string;
+/** The names of the fields that a set, or a category, declares itself. Methods are not fields. */
+export type FieldName<S extends FieldSet> = {
+  [K in Exclude<keyof S, keyof Category<any>> & string]: S[K] extends (...args: never[]) => unknown
+    ? never
+    : K;
+}[Exclude<keyof S, keyof Category<any>> & string];
 /** Those fields, as plain values. */
 export type FieldValues<S extends FieldSet> = { [K in FieldName<S>]: S[K] };
 /** The table a class gives as `static fields`: one entry for each field it declares. */
@@ -71,9 +75,9 @@ type UnionToIntersection<U> = (U extends unknown ? (u: U) => void : never) exten
 export type ValueOf<K extends CategoryClass> = InstanceType<K>["valueType"];
 /** An object that holds an instance of a category class under its key. */
 export type WithMember<K extends CategoryClass> = { [P in K["key"]]: InstanceType<K> };
-/** The fields of every category class in a union, as options for a constructor. */
+/** What every category class in a union takes in `assign`, as options for a constructor. */
 export type CategoryOptions<K extends CategoryClass> = UnionToIntersection<
-  K extends CategoryClass ? Partial<FieldValues<InstanceType<K>>> : never
+  K extends CategoryClass ? Parameters<InstanceType<K>["assign"]>[0] : never
 >;
 
 /** A class's field table, prepared for making many instances. */

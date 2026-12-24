@@ -1,57 +1,53 @@
 import { PropTypes } from "../toolprop_abstract";
 import nstructjs from "../../util/struct";
-import { ToolProperty, PropClasses, type ToolPropertyConstructor } from "./base";
+import type { StructReader } from "../../util/nstructjs";
+import { ToolProperty, PropClasses, type OptionsOf, type ToolPropertyConstructor } from "./base";
+import { Access } from "./access";
+import { Elements } from "./elements";
+import { takeField } from "./saved_fields";
+
+const LIST_CATEGORIES = [Access, Elements] as const;
 
 /**
  * List of other tool props (all of one type)
  */
 export class ListProperty<ToolPropType extends ToolProperty = ToolProperty> //
-  extends ToolProperty<ToolPropType[], PropTypes["PROPLIST"]>
+  extends ToolProperty<ToolPropType[], PropTypes["PROPLIST"], typeof LIST_CATEGORIES>
 {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
 toolprop.ListProperty {
-  prop  : abstract(ToolProperty);
+  prop  : abstract(ToolProperty) | this.elements.template;
   value : array(abstract(ToolProperty));
 }`
   );
   static PROP_TYPE_ID = PropTypes.PROPLIST;
+  static categories = LIST_CATEGORIES;
+  static categoryDefaults = { access: { saveLastValue: false } };
 
-  prop: ToolPropType;
+  declare elements: Elements<ToolPropType>;
   value: ToolPropType[];
 
-  /*
-   * Prop must be a ToolProperty subclass instance
-   * */
+  /**
+   * `template` is what a new element is a copy of. It can also be a property class, or the
+   * `PropTypes` number of one.
+   */
   constructor(
-    prop?: ToolProperty<unknown> | number | ToolPropertyConstructor,
-    list: unknown[] = [],
-    uiname: string = ""
+    template?: ToolProperty<unknown> | number | ToolPropertyConstructor,
+    value: Iterable<unknown> = [],
+    options?: Omit<OptionsOf<typeof LIST_CATEGORIES, PropTypes["PROPLIST"]>, "template">
   ) {
-    super({ type: PropTypes.PROPLIST, uiname, saveLastValue: false });
+    super(options);
 
-    if (typeof prop == "number") {
-      const cls = PropClasses[prop];
-
-      if (cls !== undefined) {
-        prop = new (cls as any)();
-      }
-    } else if (prop !== undefined) {
-      if (prop instanceof ToolProperty) {
-        prop = prop.copy();
-      } else {
-        prop = new (prop as any)();
-      }
-    }
-
-    this.prop = prop as ToolPropType;
+    const from = typeof template === "number" ? PropClasses[template] : template;
+    this.elements.template = (
+      from instanceof ToolProperty ? from.copy() : from && new (from as new () => ToolProperty)()
+    ) as ToolPropType | undefined;
     this.value = [];
 
-    if (list) {
-      for (const val of list) {
-        this.push(val as ToolPropType | undefined);
-      }
+    for (const val of value) {
+      this.push(val);
     }
 
     this.wasSet = false;
@@ -74,8 +70,9 @@ toolprop.ListProperty {
   calcMemSize(): number {
     let tot = super.calcMemSize();
 
-    let psize = this.prop ? this.prop.calcMemSize() + 8 : 8;
-    if (!this.prop && this.value.length > 0) {
+    const { template } = this.elements;
+    let psize = template ? template.calcMemSize() + 8 : 8;
+    if (!template && this.value.length > 0) {
       psize = this.value[0].calcMemSize();
     }
 
@@ -112,29 +109,21 @@ toolprop.ListProperty {
   copyTo(b: this): void {
     super.copyTo(b);
 
-    const lb = b as ListProperty<ToolPropType>;
-    lb.prop = this.prop.copy() as ToolPropType;
-    lb.value = [];
-
-    for (const prop of this.value) {
-      lb.value.push(prop.copy() as ToolPropType);
-    }
+    // the category copies the reference
+    b.elements.template = this.elements.template?.copy() as ToolPropType | undefined;
+    b.value = this.value.map((prop) => prop.copy() as ToolPropType);
   }
 
   copy(): this {
-    const ret = new ListProperty<ToolPropType>(this.prop.copy() as ToolPropType);
-    this.copyTo(ret as unknown as this);
-    return ret as unknown as this;
+    return super.copy() as this;
   }
 
   push(item?: ToolPropType | unknown): ToolPropType {
-    if (item === undefined) {
-      item = this.prop.copy();
-    }
-
     if (!(item instanceof ToolProperty)) {
-      const prop = this.prop.copy() as ToolPropType;
-      prop.setValue(item);
+      const prop = this.elements.template!.copy() as ToolPropType;
+      if (item !== undefined) {
+        prop.setValue(item);
+      }
       item = prop;
     }
 
@@ -182,6 +171,11 @@ toolprop.ListProperty {
 
   getValue(): ToolPropType[] {
     return this.value;
+  }
+
+  loadSTRUCT(reader: StructReader<this>): void {
+    super.loadSTRUCT(reader);
+    this.elements.template = takeField(this, "prop") as ToolPropType | undefined;
   }
 
   [Symbol.iterator](): IterableIterator<ReturnType<ToolPropType["getValue"]>> {

@@ -36,7 +36,7 @@
       toolpath   : "my.tool",
       inputs     : {
           input1 : new IntProperty(),
-          input2 : new EnumProperty(0, ExampleEnum)
+          input2 : new EnumProperty(0, { enum: ExampleEnum })
       },
       outputs    : {
           someoutput : new IntProperty

@@ -1,6 +1,8 @@
 import type { JSONAny } from "../../controller";
 import { PropFlags } from "../toolprop_abstract";
+import type { Enum } from "./items";
 import type { Integer, Numeric, UnitSpec } from "./numeric";
+import type { Text } from "./text";
 
 // A file holds a property's fields side by side, as it did when they were fields of the property
 // class. This module moves them between that form and the categories.
@@ -10,6 +12,8 @@ interface Owner {
   numeric?: Numeric;
   integer?: Integer;
   units?: UnitSpec;
+  text?: Text;
+  enum?: Enum;
 }
 
 const owner = (prop: object) => prop as Owner;
@@ -144,32 +148,55 @@ export function loadNumberJSON(prop: object, obj: Record<string, unknown>): void
   }
 }
 
-const { SIMPLE_SLIDER, FORCE_ROLLER_SLIDER, EDIT_AS_BASE_UNIT } = PropFlags;
+const {
+  SIMPLE_SLIDER,
+  FORCE_ROLLER_SLIDER,
+  EDIT_AS_BASE_UNIT,
+  MULTILINE_STRING,
+  RICH_TEXT_STRING,
+  USE_ICONS,
+  FORCE_ENUM_CHECKBOXES,
+} = PropFlags;
 
 /** The bits of a property's flag that are held as presentation hints. */
 export function hintMask(prop: object): number {
-  const { numeric, units } = owner(prop);
-  return (numeric ? SIMPLE_SLIDER | FORCE_ROLLER_SLIDER : 0) | (units ? EDIT_AS_BASE_UNIT : 0);
+  const { numeric, units, text, enum: items } = owner(prop);
+  return (
+    (numeric ? SIMPLE_SLIDER | FORCE_ROLLER_SLIDER : 0) |
+    (units ? EDIT_AS_BASE_UNIT : 0) |
+    (text ? MULTILINE_STRING | RICH_TEXT_STRING : 0) |
+    (items ? USE_ICONS | FORCE_ENUM_CHECKBOXES : 0)
+  );
 }
 
 export function packHints(prop: object): number {
-  const { numeric, units } = owner(prop);
+  const { numeric, units, text, enum: items } = owner(prop);
   const style = numeric?.ui.sliderStyle;
 
-  let flag = 0;
-  if (style === "simple") {
-    flag |= SIMPLE_SLIDER;
-  } else if (style === "roller") {
-    flag |= FORCE_ROLLER_SLIDER;
-  }
-  return units?.ui.editAsBaseUnit ? flag | EDIT_AS_BASE_UNIT : flag;
+  return (
+    (style === "simple" ? SIMPLE_SLIDER : 0) |
+    (style === "roller" ? FORCE_ROLLER_SLIDER : 0) |
+    (units?.ui.editAsBaseUnit ? EDIT_AS_BASE_UNIT : 0) |
+    (text?.ui.multiline ? MULTILINE_STRING : 0) |
+    (text?.ui.richText ? RICH_TEXT_STRING : 0) |
+    (items?.ui.useIcons ? USE_ICONS : 0) |
+    (items?.ui.checkboxes ? FORCE_ENUM_CHECKBOXES : 0)
+  );
 }
 
 /** Sets the hints from the bits of `flag`, which do not say which hints were chosen. */
 export function unpackHints(prop: object, flag: number): void {
-  const { numeric, units } = owner(prop);
+  const { numeric, units, text, enum: items } = owner(prop);
   numeric?.ui.load({
     sliderStyle: flag & FORCE_ROLLER_SLIDER ? "roller" : flag & SIMPLE_SLIDER ? "simple" : "auto",
   });
   units?.ui.load({ editAsBaseUnit: (flag & EDIT_AS_BASE_UNIT) !== 0 });
+  text?.ui.load({
+    multiline: (flag & MULTILINE_STRING) !== 0,
+    richText : (flag & RICH_TEXT_STRING) !== 0,
+  });
+  items?.ui.load({
+    useIcons  : (flag & USE_ICONS) !== 0,
+    checkboxes: (flag & FORCE_ENUM_CHECKBOXES) !== 0,
+  });
 }

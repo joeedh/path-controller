@@ -1,40 +1,33 @@
-import { JSONAny } from "../../controller";
+import type { JSONAny } from "../../controller";
 import nstructjs from "../../util/struct";
+import type { StructReader } from "../../util/nstructjs";
 import { PropFlags, PropTypes } from "../toolprop_abstract";
-import { ToolProperty } from "./base";
+import { ToolProperty, type OptionsOf } from "./base";
+import { Access } from "./access";
+import { takeField } from "./saved_fields";
+import { Text } from "./text";
 
-export class StringPropertyBase<TYPE extends number> extends ToolProperty<string, TYPE> {
-  static STRUCT = nstructjs.inlineRegister(
-    this,
-    `
-    StringPropertyBase {
-      data                  : string;
-      multiLineIdleTimeout ?: int;
-      richTextFormat       ?: string;
-    }
-  `
-  );
+const TEXT_CATEGORIES = [Access, Text] as const;
 
-  /**
-   * Idle timeout for multiline textboxes (that aren't in realtime mode).
-   * Uses a default value if undefined.  In miliseconds.
-   */
-  multiLineIdleTimeout?: number;
+/** What the scripts of the two classes below share. */
+const TEXT_SCRIPT = `
+  data                  : string;
+  multiLineIdleTimeout ?: int    | this.text.idleTimeout;
+  richTextFormat       ?: string | this.text.richTextFormat;
+`;
 
-  /** The document format a rich text field edits this string as; `undefined` is the plain block form. */
-  richTextFormat?: string;
+/** What `StringProperty` and `ReportProperty` do alike with their value. */
+abstract class TextProperty<TYPE extends number> extends ToolProperty<
+  string,
+  TYPE,
+  typeof TEXT_CATEGORIES
+> {
+  static categories = TEXT_CATEGORIES;
 
-  constructor(
-    type?: TYPE,
-    value?: string,
-    apiname?: string,
-    uiname?: string,
-    description?: string,
-    flag?: number,
-    icon?: number
-  ) {
-    super({ type, apiname, uiname, description, flag, icon });
+  declare text: Text;
 
+  constructor(value?: string, options?: OptionsOf<typeof TEXT_CATEGORIES, TYPE>) {
+    super(options);
     this.setValue(value ?? "");
   }
 
@@ -48,8 +41,6 @@ export class StringPropertyBase<TYPE extends number> extends ToolProperty<string
 
   copyTo(b: this): void {
     super.copyTo(b);
-    b.multiLineIdleTimeout = this.multiLineIdleTimeout;
-    b.richTextFormat = this.richTextFormat;
     b.data = this.data;
   }
 
@@ -62,18 +53,15 @@ export class StringPropertyBase<TYPE extends number> extends ToolProperty<string
     super.setValue(val);
   }
 
-  setIdleTimeout(timeout: number) {
-    this.multiLineIdleTimeout = timeout;
+  /** How long a text area waits after a key before it writes, in milliseconds. */
+  setIdleTimeout(timeout: number): this {
+    this.text.idleTimeout = timeout;
     return this;
   }
 
-  /** Should a textarea be used to edit this property? */
+  /** Should a text area be used to edit this property? */
   setMultiline(multiline: boolean): this {
-    if (multiline) {
-      this.flag |= PropFlags.MULTILINE_STRING;
-    } else {
-      this.flag &= ~PropFlags.MULTILINE_STRING;
-    }
+    this.text.ui.multiline = multiline;
     return this;
   }
 
@@ -82,27 +70,18 @@ export class StringPropertyBase<TYPE extends number> extends ToolProperty<string
    * document format the field uses; `true` is the plain block form.
    */
   setRichText(state: boolean | string): this {
-    if (state === false) {
-      this.flag &= ~PropFlags.RICH_TEXT_STRING;
-      this.richTextFormat = undefined;
-    } else {
-      this.flag |= PropFlags.RICH_TEXT_STRING;
-      this.richTextFormat = state === true ? undefined : state;
-    }
+    this.text.ui.richText = state !== false;
+    this.text.richTextFormat = typeof state === "string" ? state : undefined;
     return this;
   }
 
-  /** Should a textarea be used to edit this property? */
-  get multiLine(): boolean {
-    return (this.flag & PropFlags.MULTILINE_STRING) !== 0;
-  }
+  loadSTRUCT(reader: StructReader<this>): void {
+    super.loadSTRUCT(reader);
 
-  set multiLine(multiline: boolean) {
-    if (multiline) {
-      this.flag |= PropFlags.MULTILINE_STRING;
-    } else {
-      this.flag &= ~PropFlags.MULTILINE_STRING;
-    }
+    this.text.load({
+      idleTimeout   : takeField(this, "multiLineIdleTimeout") as number | undefined,
+      richTextFormat: takeField(this, "richTextFormat") as string | undefined,
+    });
   }
 
   // getVersionSTRUCT is provided by ToolProperty
@@ -116,7 +95,14 @@ export class StringPropertyBase<TYPE extends number> extends ToolProperty<string
         jsonOrProp.flag |= PropFlags.MULTILINE_STRING;
       }
       delete jsonOrProp.multiLine;
-      jsonOrProp.multiLineIdleTimeout = new StringProperty().multiLineIdleTimeout;
+
+      // a property read from binary comes here after `loadSTRUCT`, and JSON comes before it
+      const loaded: unknown = jsonOrProp;
+      if (loaded instanceof TextProperty) {
+        loaded.text.load({ idleTimeout: undefined });
+      } else {
+        delete jsonOrProp.multiLineIdleTimeout;
+      }
     }
 
     // if we needed to exclude a field we could wrap migrate in a closure,
@@ -125,37 +111,15 @@ export class StringPropertyBase<TYPE extends number> extends ToolProperty<string
   }
 }
 
-export class StringProperty extends StringPropertyBase<PropTypes["STRING"]> {
+export class StringProperty extends TextProperty<PropTypes["STRING"]> {
   static PROP_TYPE_ID = PropTypes.STRING;
-  static STRUCT = nstructjs.inlineRegister(this, `StringProperty {}`);
-
-  constructor(
-    value?: string,
-    apiname?: string,
-    uiname?: string,
-    description?: string,
-    flag?: number,
-    icon?: number
-  ) {
-    super(PropTypes.STRING, value, apiname, uiname, description, flag, icon);
-  }
+  static STRUCT = nstructjs.inlineRegister(this, `StringProperty { ${TEXT_SCRIPT} }`);
 }
 ToolProperty.internalRegister(StringProperty);
 
-export class ReportProperty extends StringPropertyBase<PropTypes["REPORT"]> {
+/** A string that the app shows and the user cannot edit. */
+export class ReportProperty extends TextProperty<PropTypes["REPORT"]> {
   static PROP_TYPE_ID = PropTypes.REPORT;
-  static STRUCT = nstructjs.inlineRegister(this, "ReportProperty {}");
-
-  constructor(
-    value?: string,
-    apiname?: string,
-    uiname?: string,
-    description?: string,
-    flag?: number,
-    icon?: number
-  ) {
-    super(PropTypes.REPORT, value, apiname, uiname, description, flag, icon);
-    this.type = PropTypes.REPORT;
-  }
+  static STRUCT = nstructjs.inlineRegister(this, `ReportProperty { ${TEXT_SCRIPT} }`);
 }
 ToolProperty.internalRegister(ReportProperty);

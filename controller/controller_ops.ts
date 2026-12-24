@@ -52,7 +52,7 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
       if (rdef?.subkey !== undefined) {
         let subkey: unknown = rdef.subkey;
         if (typeof subkey === "string") {
-          subkey = (rdef.prop as unknown as EnumProperty).values[subkey];
+          subkey = (rdef.prop as unknown as EnumProperty).enum.values[subkey];
         }
 
         this.inputs.flagBit.setValue(subkey as number);
@@ -125,7 +125,7 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
       let subkey: unknown = rdef.subkey;
       if (typeof subkey !== "number" && prop.type & (PropTypes.ENUM | PropTypes.FLAG)) {
         // fetch the key from the enum/flag value
-        subkey = (prop as unknown as EnumProperty).values[subkey as string];
+        subkey = (prop as unknown as EnumProperty).enum.values[subkey as string];
       }
 
       if (prop.type === PropTypes.FLAG) {
@@ -300,7 +300,7 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
         const prop = rdef.prop as unknown as EnumProperty | FlagProperty;
 
         if (typeof key !== "number") {
-          key = prop.values[key as string];
+          key = prop.enum.values[key as string];
         }
 
         if (prop.type === PropTypes.FLAG) {
@@ -400,7 +400,7 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
         fullSaveUndo: new BoolProperty(false),
         flagBit     : new IntProperty(),
         useFlagBit  : new BoolProperty(),
-        destType    : new EnumProperty(PropTypes.INT, PropTypes),
+        destType    : new EnumProperty(PropTypes.INT, { enum: PropTypes }),
       },
     };
   }

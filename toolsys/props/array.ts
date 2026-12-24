@@ -1,8 +1,16 @@
 import nstructjs from "../../util/struct";
 import { PropTypes } from "../toolprop_abstract";
-import { ToolProperty } from "./base";
+import { ToolProperty, type OptionsOf } from "./base";
+import { Access } from "./access";
+import { Buffer } from "./elements";
 
-export class FloatArrayProperty extends ToolProperty<number[], PropTypes["FLOAT_ARRAY"]> {
+const BUFFER_CATEGORIES = [Access, Buffer] as const;
+
+export class FloatArrayProperty extends ToolProperty<
+  number[],
+  PropTypes["FLOAT_ARRAY"],
+  typeof BUFFER_CATEGORIES
+> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
@@ -11,18 +19,16 @@ toolprop.FloatArrayProperty {
 }`
   );
   static PROP_TYPE_ID = PropTypes.FLOAT_ARRAY;
+  static categories = BUFFER_CATEGORIES;
 
+  declare buffer: Buffer;
   value: number[];
 
   constructor(
     value?: Iterable<number | boolean>,
-    apiname?: string,
-    uiname?: string,
-    description?: string,
-    flag?: number,
-    icon?: number
+    options?: OptionsOf<typeof BUFFER_CATEGORIES, PropTypes["FLOAT_ARRAY"]>
   ) {
-    super({ type: PropTypes.FLOAT_ARRAY, apiname, uiname, description, flag, icon });
+    super(options);
 
     this.value = [];
 
@@ -91,9 +97,11 @@ toolprop.FloatArrayProperty {
   }
 }
 
-export class ArrayBufferProperty extends ToolProperty<ArrayBuffer, PropTypes["ARRAY_BUFFER"]> {
-  data: ArrayBuffer = new ArrayBuffer(0);
-
+export class ArrayBufferProperty extends ToolProperty<
+  ArrayBuffer,
+  PropTypes["ARRAY_BUFFER"],
+  typeof BUFFER_CATEGORIES
+> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
@@ -103,9 +111,17 @@ export class ArrayBufferProperty extends ToolProperty<ArrayBuffer, PropTypes["AR
   `
   );
 
-  constructor(buffer?: ArrayBuffer) {
-    super({ type: PropTypes.ARRAY_BUFFER });
-    this.data = buffer ?? this.data;
+  static PROP_TYPE_ID = PropTypes.ARRAY_BUFFER;
+  static categories = BUFFER_CATEGORIES;
+
+  declare buffer: Buffer;
+
+  constructor(
+    value?: ArrayBuffer,
+    options?: OptionsOf<typeof BUFFER_CATEGORIES, PropTypes["ARRAY_BUFFER"]>
+  ) {
+    super(options);
+    this.data = value ?? new ArrayBuffer(0);
   }
 
   setValue(buffer: ArrayBuffer) {

@@ -1,13 +1,20 @@
 import { Curve1D } from "./curve1d";
-import { ToolProperty, PropTypes } from "../toolsys/toolprop";
+import { Access, Curve, ToolProperty, PropTypes, type OptionsOf } from "../toolsys/toolprop";
 import * as nstructjs from "../util/nstructjs";
 
 import "./curve1d_all";
 // lets a path continue past a curve property into the curve
 import "./curve1d_api";
 
-export class Curve1DProperty extends ToolProperty<Curve1D, PropTypes["CURVE"]> {
+const CURVE_CATEGORIES = [Access, Curve] as const;
+
+export class Curve1DProperty extends ToolProperty<
+  Curve1D,
+  PropTypes["CURVE"],
+  typeof CURVE_CATEGORIES
+> {
   static PROP_TYPE_ID = PropTypes.CURVE;
+  static categories = CURVE_CATEGORIES;
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
@@ -16,22 +23,16 @@ export class Curve1DProperty extends ToolProperty<Curve1D, PropTypes["CURVE"]> {
       }
     `
   );
-  data: Curve1D;
 
-  constructor(
-    curve?: Curve1D,
-    apiname?: string,
-    uiname?: string,
-    description?: string,
-    flag?: number,
-    icon?: number
-  ) {
-    super({ type: PropTypes.CURVE, apiname, uiname, description, flag, icon });
+  declare curve: Curve;
+
+  constructor(value?: Curve1D, options?: OptionsOf<typeof CURVE_CATEGORIES, PropTypes["CURVE"]>) {
+    super(options);
 
     this.data = new Curve1D();
 
-    if (curve !== undefined) {
-      this.setValue(curve);
+    if (value !== undefined) {
+      this.setValue(value);
     }
 
     this.wasSet = false;

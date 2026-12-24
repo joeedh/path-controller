@@ -30,7 +30,13 @@ function curveTypeItems() {
 
 function makeTypeEnum() {
   const { values, uinames, icons } = curveTypeItems();
-  return new EnumProperty(0, values, "generatorType", "Type").addUINames(uinames).addIcons(icons);
+  return new EnumProperty(0, {
+    enum   : values,
+    uiNames: uinames,
+    icons,
+    apiname: "generatorType",
+    uiname : "Type",
+  });
 }
 
 /** Tells the curve's widgets and listeners that the curve changed. */
@@ -57,7 +63,7 @@ function defineCurve(api: DataAPI, generators: DataStruct[]) {
   st.enum("generatorType", "generatorType", typeEnum, "Type").customGetSet<Curve1D>(
     function () {
       // a curve type registered after the api was built is added to the list here
-      if (Object.keys(typeEnum.values).length !== CurveConstructors.length) {
+      if (Object.keys(typeEnum.enum.values).length !== CurveConstructors.length) {
         const { values, uinames, icons } = curveTypeItems();
         typeEnum.updateDefinition(values).addUINames(uinames).addIcons(icons);
       }

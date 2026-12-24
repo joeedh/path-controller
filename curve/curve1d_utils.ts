@@ -2,7 +2,7 @@ import { CurveConstructors } from "./curve1d_base";
 import { EnumProperty } from "../toolsys/toolprop";
 
 export function makeGenEnum(): EnumProperty {
-  const enumdef: Record<string, string> = {};
+  const enumdef: Record<string, string | number> = {};
   const uinames: Record<string, string> = {};
   const icons: Record<string, number> = {};
 
@@ -17,8 +17,5 @@ export function makeGenEnum(): EnumProperty {
     icons[def.name] = def.icon !== undefined ? def.icon : -1;
   }
 
-  //return enumdef;
-  return new EnumProperty(undefined, enumdef as unknown as Record<string, number>)
-    .addUINames(uinames)
-    .addIcons(icons);
+  return new EnumProperty(undefined, { enum: enumdef, uiNames: uinames, icons });
 }

@@ -153,7 +153,7 @@ export class Curve1dBSplineLoadTemplOp<
       toolpath: "curve1d.bspline_load_template",
       inputs: {
         ...def.inputs,
-        template: new EnumProperty(SplineTemplates.SMOOTH, SplineTemplates),
+        template: new EnumProperty(SplineTemplates.SMOOTH, { enum: SplineTemplates }),
       },
     };
   }
