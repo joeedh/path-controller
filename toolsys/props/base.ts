@@ -2,7 +2,7 @@ import * as util from "../../util/util";
 import { Access, ACCESS_MASK, packAccess, unpackAccess } from "./access";
 import type { Category, CategoryClass, CategoryOptions, ValueOf, WithMember } from "./category";
 import { FLAG_BITS } from "./flag_bits";
-import type { Integer, Numeric, UnitSpec } from "./numeric";
+import type { Numeric } from "./numeric";
 import {
   hintMask,
   loadSubtype,
@@ -361,16 +361,6 @@ ToolProperty {
     return value;
   }
 
-  setDescription(s: string): this {
-    this.description = s;
-    return this;
-  }
-
-  setUIName(s: string): this {
-    this.uiname = s;
-    return this;
-  }
-
   calcMemSize(): number {
     function strlen(s: string | undefined): number {
       //length of string plus an assumed member pointer
@@ -390,12 +380,6 @@ ToolProperty {
 
   equals(b: this): boolean {
     throw new Error("implement me");
-  }
-
-  setReadOnly() {
-    this.access.readOnly = true;
-    this.access.saveLastValue = false;
-    return this;
   }
 
   private(): this {
@@ -565,124 +549,6 @@ ToolProperty {
     this.copyTo(ret as this);
 
     return ret as this;
-  }
-
-  // The setters of a category do nothing on a property without it
-
-  setStep(step: number): this {
-    this.fieldsOf<Numeric>("numeric").step = step;
-    return this;
-  }
-
-  getStep(value: number = 1.0): number {
-    const { step = 0, stepIsRelative } = this.fieldsOf<Numeric>("numeric");
-    return stepIsRelative ? ToolPropertyBase.calcRelativeStep(step, value) : step;
-  }
-
-  setRelativeStep(step: number): this {
-    const numeric = this.fieldsOf<Numeric>("numeric");
-    numeric.step = step;
-    numeric.stepIsRelative = true;
-    return this;
-  }
-
-  setRange(min: number, max: number): this {
-    if (min === undefined || max === undefined) {
-      throw new Error("min and/or max cannot be undefined");
-    }
-
-    this.fieldsOf<Numeric>("numeric").range = [min, max];
-    return this;
-  }
-
-  setUIRange(min: number, max: number): this {
-    if (min === undefined || max === undefined) {
-      throw new Error("min and/or max cannot be undefined");
-    }
-
-    this.fieldsOf<Numeric>("numeric").uiRange = [min, max];
-    return this;
-  }
-
-  setExpRate(exp: number): this {
-    this.fieldsOf<Numeric>("numeric").expRate = exp;
-    return this;
-  }
-
-  setSlideSpeed(speed: number): this {
-    this.fieldsOf<Numeric>("numeric").slideSpeed = speed;
-    return this;
-  }
-
-  setSliderDisplayExp(exp: number): this {
-    this.fieldsOf<Numeric>("numeric").sliderDisplayExp = exp;
-    return this;
-  }
-
-  setDecimalPlaces(places: number): this {
-    this.fieldsOf<Numeric>("numeric").decimalPlaces = places;
-    return this;
-  }
-
-  uniformSlider(state: boolean = true): this {
-    this.fieldsOf<Numeric>("numeric").ui?.assign({ uniformSlider: state });
-    return this;
-  }
-
-  setRadix(radix: number): this {
-    this.fieldsOf<Integer>("integer").radix = radix;
-    return this;
-  }
-
-  noUnits(): this {
-    return this.setUnit("none");
-  }
-
-  setBaseUnit(unit: string): this {
-    this.fieldsOf<UnitSpec>("units").base = unit;
-    return this;
-  }
-
-  setDisplayUnit(unit: string): this {
-    this.fieldsOf<UnitSpec>("units").display = unit;
-    return this;
-  }
-
-  setUnit(unit: string): this {
-    return this.setBaseUnit(unit).setDisplayUnit(unit);
-  }
-
-  /** The category under `key`, or an object that nothing reads. */
-  private fieldsOf<C extends Category<any>>(key: string): Partial<C> {
-    return (members(this)[key] as C | undefined) ?? {};
-  }
-
-  setFlag(f: number, combine: boolean = false): this {
-    this.flag = combine ? this.flag | f : f;
-    return this;
-  }
-
-  setIcon(icon: number): this {
-    this.icon = icon;
-
-    return this;
-  }
-
-  setIcon2(icon: number): this {
-    this.icon2 = icon;
-
-    return this;
-  }
-
-  /** Sets whether sliders/textboxes/etc send updates in real time or wait for editing to stop. */
-  setRealtime(realtime: boolean): this {
-    this.access.realtime = realtime;
-    return this;
-  }
-
-  setOptional(state = true): this {
-    this.access.optional = state;
-    return this;
   }
 
   // needed by the STRUCT script

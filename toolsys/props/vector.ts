@@ -70,11 +70,6 @@ abstract class NumberVector<
 
   declare units: UnitSpec;
 
-  setIsColor(): this {
-    this.units.dimension = "color";
-    return this;
-  }
-
   calcMemSize(): number {
     return super.calcMemSize() + (8 + this.vector.arity) * 8;
   }
@@ -142,7 +137,8 @@ toolprop.Vec3Property {
   }
 
   isColor(): this {
-    return this.setIsColor();
+    this.units.dimension = "color";
+    return this;
   }
 }
 
@@ -164,7 +160,8 @@ toolprop.Vec4Property {
   }
 
   isColor(): this {
-    return this.setIsColor();
+    this.units.dimension = "color";
+    return this;
   }
 
   setValue(v?: unknown, w: number = 1.0): void {

@@ -61,7 +61,6 @@ import {
   ListIFace,
   ListFuncs,
   DataList,
-  DataPathToolProperty,
   suggestPropertyKeys,
 } from "./controller_base";
 import {
@@ -208,7 +207,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
       //direct properties
 
       if (m2.type === DataTypes.PROP) {
-        m2.data = (m2.data as ToolPropertyBase).copy() as unknown as typeof m2.data;
+        m2.data = (m2.data as ToolPropertyBase).copy();
       }
 
       ret.add(m2);
@@ -237,12 +236,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   ): DataStruct {
     const ret = default_struct ? default_struct : (new DataStruct() as DS);
 
-    const dpath = new DataPath(
-      path,
-      apiname,
-      ret as unknown as ToolPropertyBase,
-      DataTypes.DYNAMIC_STRUCT
-    );
+    const dpath: DataPath = new DataPath(path, apiname, ret, DataTypes.DYNAMIC_STRUCT);
     dpath.validStructs = validStructs ?? [];
     ret.inheritFlag |= this.inheritFlag;
 
@@ -260,7 +254,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   ): DS {
     const ret = existing_struct ? existing_struct : (new DataStruct() as DS);
 
-    const dpath = new DataPath(path, apiname, ret as unknown as ToolPropertyBase, DataTypes.STRUCT);
+    const dpath: DataPath = new DataPath(path, apiname, ret, DataTypes.STRUCT);
     ret.inheritFlag |= this.inheritFlag;
     ret.dpath = dpath;
 
@@ -286,8 +280,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   color3(path: string, apiname: string, uiname: string, description: string = uiname) {
     const ret = this.vec3(path, apiname, uiname, description);
 
-    (ret.data as unknown as toolprop.Vec3Property | toolprop.Vec4Property).units.dimension =
-      "color";
+    ret.data.units.dimension = "color";
     ret.range(0, 1);
     ret.simpleSlider();
 
@@ -299,8 +292,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   color4(path: string, apiname: string, uiname: string, description = uiname) {
     const ret = this.vec4(path, apiname, uiname, description);
 
-    (ret.data as unknown as toolprop.Vec3Property | toolprop.Vec4Property).units.dimension =
-      "color";
+    ret.data.units.dimension = "color";
     ret.range(0, 1);
     ret.simpleSlider();
 
@@ -418,7 +410,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   bool(path: string, apiname: string, uiname?: string, description?: string) {
     const prop = new toolprop.BoolProperty(undefined, { apiname, uiname, description });
 
-    const dpath = new DataPath<CTX, boolean, STRUCT>(path, apiname, prop);
+    const dpath = new DataPath<CTX, boolean, STRUCT, toolprop.BoolProperty>(path, apiname, prop);
     this.add(dpath);
     return dpath;
   }
@@ -426,7 +418,11 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   vec2(path: string, apiname: string, uiname?: string, description?: string) {
     const prop = new toolprop.Vec2Property(undefined, { apiname, uiname, description });
 
-    const dpath = new DataPath<CTX, Vector2Like, STRUCT>(path, apiname, prop);
+    const dpath = new DataPath<CTX, Vector2Like, STRUCT, toolprop.Vec2Property>(
+      path,
+      apiname,
+      prop
+    );
     this.add(dpath);
     return dpath;
   }
@@ -435,7 +431,11 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
     const prop = new toolprop.Vec3Property(undefined, { apiname, uiname, description });
     //prop.uiname = uiname;
 
-    const dpath = new DataPath<CTX, Vector3Like, STRUCT>(path, apiname, prop);
+    const dpath = new DataPath<CTX, Vector3Like, STRUCT, toolprop.Vec3Property>(
+      path,
+      apiname,
+      prop
+    );
     this.add(dpath);
     return dpath;
   }
@@ -444,7 +444,11 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
     const prop = new toolprop.Vec4Property(undefined, { apiname, uiname, description });
     //prop.uiname = uiname;
 
-    const dpath = new DataPath<CTX, Vector4Like, STRUCT>(path, apiname, prop);
+    const dpath = new DataPath<CTX, Vector4Like, STRUCT, toolprop.Vec4Property>(
+      path,
+      apiname,
+      prop
+    );
     this.add(dpath);
     return dpath;
   }
@@ -452,16 +456,16 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   float(path: string, apiname: string, uiname?: string, description?: string) {
     const prop = new toolprop.FloatProperty(0, { apiname, uiname, description });
 
-    const dpath = new DataPath<CTX, number, STRUCT>(path, apiname, prop);
+    const dpath = new DataPath<CTX, number, STRUCT, toolprop.FloatProperty>(path, apiname, prop);
     this.add(dpath);
     return dpath;
   }
 
   textblock(path: string, apiname: string, uiname?: string, description?: string) {
     const prop = new toolprop.StringProperty(undefined, { apiname, uiname, description });
-    prop.setMultiline(true);
+    prop.text.ui.multiline = true;
 
-    const dpath = new DataPath<CTX, string, STRUCT>(path, apiname, prop);
+    const dpath = new DataPath<CTX, string, STRUCT, toolprop.StringProperty>(path, apiname, prop);
     this.add(dpath);
     return dpath;
   }
@@ -469,7 +473,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   report(path: string, apiname: string, uiname?: string, description?: string) {
     const prop = new toolprop.ReportProperty(undefined, { apiname, uiname, description });
 
-    const dpath = new DataPath<CTX, string, STRUCT>(path, apiname, prop);
+    const dpath = new DataPath<CTX, string, STRUCT, toolprop.ReportProperty>(path, apiname, prop);
     this.add(dpath);
     return dpath;
   }
@@ -477,7 +481,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   string(path: string, apiname: string, uiname?: string, description?: string) {
     const prop = new toolprop.StringProperty(undefined, { apiname, uiname, description });
 
-    const dpath = new DataPath<CTX, string, STRUCT>(path, apiname, prop);
+    const dpath = new DataPath<CTX, string, STRUCT, toolprop.StringProperty>(path, apiname, prop);
     this.add(dpath);
     return dpath;
   }
@@ -487,7 +491,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
       prop = new toolprop.IntProperty(0, { apiname, uiname, description });
     }
 
-    const dpath = new DataPath<CTX, number, STRUCT>(path, apiname, prop);
+    const dpath = new DataPath<CTX, number, STRUCT, IntProperty>(path, apiname, prop);
     this.add(dpath);
     return dpath;
   }
@@ -495,7 +499,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   curve1d(path: string, apiname: string, uiname?: string, description?: string) {
     const prop = new Curve1DProperty(undefined, { apiname, uiname, description });
 
-    const dpath = new DataPath<CTX, Curve1D, STRUCT>(path, apiname, prop);
+    const dpath = new DataPath<CTX, Curve1D, STRUCT, Curve1DProperty>(path, apiname, prop);
     this.add(dpath);
     return dpath;
   }
@@ -509,7 +513,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
       prop = new toolprop.EnumProperty(undefined, { enum: enumdef, apiname, uiname, description });
     }
 
-    const dpath = new DataPath<CTX, number, STRUCT>(path, apiname, prop);
+    const dpath = new DataPath<CTX, number, STRUCT, toolprop.EnumProperty>(path, apiname, prop);
     this.add(dpath);
     return dpath;
   }
@@ -522,7 +526,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
       | ListFuncs<DataAPI, ListType, KeyType, ObjType, CTX>
   ) {
     const array = new DataList<DataAPI, ListType, KeyType, ObjType, CTX>(funcs);
-    const dpath = new DataPath<CTX, ListType, STRUCT>(path, apiname, array);
+    const dpath = new DataPath<CTX, ListType, STRUCT, typeof array>(path, apiname, array);
     dpath.type = DataTypes.ARRAY;
 
     this.add(dpath);
@@ -530,15 +534,12 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   }
 
   flags(path: string, apiname: string, enumdef: any, uiname?: string, description?: string) {
-    let prop;
+    const prop =
+      enumdef instanceof toolprop.ToolPropertyBase
+        ? (enumdef as toolprop.FlagProperty)
+        : new toolprop.FlagProperty(undefined, { enum: enumdef, apiname, uiname, description });
 
-    if (enumdef === undefined || !(enumdef instanceof toolprop.ToolPropertyBase)) {
-      prop = new toolprop.FlagProperty(undefined, { enum: enumdef, apiname, uiname, description });
-    } else {
-      prop = enumdef;
-    }
-
-    const dpath = new DataPath<CTX, number, STRUCT>(path, apiname, prop);
+    const dpath = new DataPath<CTX, number, STRUCT, toolprop.FlagProperty>(path, apiname, prop);
     this.add(dpath);
     return dpath;
   }
@@ -556,12 +557,12 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
     this.members.remove(m);
   }
 
-  fromToolProp<P extends ToolPropertyBase, T = P["type"]>(
+  fromToolProp<P extends ToolPropertyBase, T = P["data"]>(
     path: string,
     prop: P,
     apiname = prop.apiname?.length ? prop.apiname : path
   ) {
-    const dpath = new DataPath<CTX, T, STRUCT>(path, apiname, prop);
+    const dpath = new DataPath<CTX, T, STRUCT, P>(path, apiname, prop);
     this.add(dpath);
     return dpath;
   }
@@ -1368,7 +1369,7 @@ An example of a more complicated expression might be:
 
           dpath = _dummypath;
           dpath.type = DataTypes.PROP;
-          dpath.data = prop as unknown as DataPathToolProperty;
+          dpath.data = prop;
           dpath.struct = dpath.parent = dstruct;
           dpath.flag = DataFlags.READ_ONLY;
           dpath.path = "length";

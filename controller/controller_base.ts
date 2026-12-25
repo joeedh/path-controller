@@ -1,10 +1,19 @@
 import { Quat, Vector2, Vector3, Vector4 } from "../util/vectormath";
-import * as toolprop from "../toolsys/toolprop";
 import { cachering } from "../util/util";
 import { ToolPropertyBase } from "../toolsys/toolprop";
 import type { DataAPI, DataStruct } from "./controller";
 import type { ContextLike, ModelInterface } from "./controller_abstract";
-import type { Access, Enum, Numeric, UnitSpec } from "../toolsys/toolprop";
+import type {
+  CallbackFn,
+  CategoryClass,
+  Enum,
+  Integer,
+  Numeric,
+  StringSet,
+  UnitSpec,
+  Vector,
+} from "../toolsys/toolprop";
+import type { WithMember } from "../toolsys/props/category";
 
 declare global {
   interface PathUXDebug {
@@ -34,32 +43,41 @@ export type CallbackThis<
   T = unknown,
 > = ToolPropertyBase<T> & { dataref: DATAREF; ctx: CTX; datactx: CTX; datapath: string };
 
-/**
- * Extended ToolProperty interface covering methods on various subclasses
- * (FloatProperty, EnumProperty, VecProperty, etc.) that DataPath uses
- * via its fluent builder pattern. These methods exist at runtime but live
- * on subclasses rather than the ToolProperty base class.
- */
-export interface DataPathToolProperty extends ToolPropertyBase {
-  /* Narrow nullable base-class fields for builder usage */
-  uiname: string;
-  description: string;
+/** What a `DataPath` can lead to. */
+type DataPathTarget<CTX extends ContextLike> = ToolPropertyBase | DataList | DataStruct<CTX>;
 
-  addIcons(iconmap: Record<string, number>): void;
-  addIcons2(iconmap: Record<string, number>): void;
-  addDescriptions(map: Record<string, string>): void;
-  addUINames(map: Record<string, string>): void;
-  dynamicMeta(metaCB: (prop: ToolPropertyBase) => void): this;
-  _getValue?: () => unknown;
-  _setValue?: (val: unknown) => void;
+// A builder method takes one of these as `this`, so that it compiles only on a path that has
+// what the method writes to
+
+/** A path to a property. */
+type OnProperty = { data: ToolPropertyBase };
+/** A path to a property that has one of the categories `K`. */
+type On<K extends CategoryClass> = {
+  data: ToolPropertyBase & (K extends CategoryClass ? WithMember<K> : never);
+};
+/** A path to a property with something to say on each of its items or components. */
+type OnItems = On<typeof Enum | typeof StringSet | typeof Vector>;
+/** A path to a property with a fixed set of items. */
+type OnNamedItems = On<typeof Enum | typeof StringSet>;
+
+/** The category that holds the names, descriptions and icons of a property's items. */
+function itemLabels(prop: ToolPropertyBase): Enum | StringSet | Vector {
+  const {
+    enum: items,
+    stringSet,
+    vector,
+  } = prop as Partial<
+    WithMember<typeof Enum> & WithMember<typeof StringSet> & WithMember<typeof Vector>
+  >;
+  return (items ?? stringSet ?? vector)!;
 }
 
-/** The categories that the builder methods of `DataPath` write to. */
-interface PropertyCategories {
-  access?: Access;
-  numeric?: Numeric;
-  units?: UnitSpec;
-  enum?: Enum;
+/** `min` and `max` as a range. The check is for a call from JavaScript. */
+function rangeOf(min: number, max: number): [number, number] {
+  if (min === undefined || max === undefined) {
+    throw new Error("min and/or max cannot be undefined");
+  }
+  return [min, max];
 }
 
 const propCacheRings = new Map<unknown, cachering<ToolPropertyBase>>();
@@ -154,9 +172,21 @@ interface DataPathGetSet {
   ctx: unknown;
 }
 
-export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_TYPE = unknown> {
+/**
+ * A member of a `DataStruct`. `T` is the type of its value and `TARGET` the class of the property
+ * that describes it, or `DataList` or `DataStruct`.
+ *
+ * Most methods set a field of the property and return the path. One that belongs to a category, as
+ * `range` does to `Numeric`, compiles only where the property's class has that category.
+ */
+export class DataPath<
+  CTX extends ContextLike = ContextLike,
+  T = unknown,
+  OWNER_TYPE = unknown,
+  TARGET extends DataPathTarget<CTX> = DataPathTarget<CTX>,
+> {
   type: DataTypeValue;
-  data: DataPathToolProperty | DataList | DataStruct<CTX>;
+  data: TARGET;
   apiname: string;
   path: string;
   flag: number;
@@ -172,35 +202,25 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
   constructor(
     path?: string,
     apiname?: string,
-    prop?: ToolPropertyBase | DataList,
+    prop?: TARGET,
     type: DataTypeValue = DataTypes.PROP
   ) {
     this.type = type;
-    this.data = prop as DataPathToolProperty;
+    this.data = prop!;
     this.apiname = apiname!;
     this.path = path!;
     this.flag = 0;
     this.struct = undefined;
 
-    if (type === DataTypes.PROP && this.data && ("" + this.data.uiname).trim().length === 0) {
-      this.data.uiname = ToolPropertyBase.makeUIName(apiname!) as unknown as string;
+    if (prop instanceof ToolPropertyBase && ("" + prop.uiname).trim().length === 0) {
+      prop.uiname = ToolPropertyBase.makeUIName(apiname!);
     }
   }
 
-  /**
-   * Provide a callback to update an enum or flags property dynamically
-   * Callback should call enumProp.updateDefinition to update the property.
-   *
-   * @param metaCB: (enumProp: EnumProperty|FlagsProperty) => void
-   */
-  dynamicMeta(metaCB: (prop: ToolPropertyBase) => void): this {
-    (this.data as DataPathToolProperty).dynamicMeta(metaCB);
+  /** Has `metaCB` update the items of an enum or flags property, with `updateDefinition`. */
+  dynamicMeta(this: this & On<typeof Enum>, metaCB: (prop: TARGET) => void): this {
+    this.data.on("meta", metaCB as CallbackFn);
     return this;
-  }
-
-  /** The categories of the property, each missing where it has none. A list has none at all. */
-  private get categories(): PropertyCategories {
-    return this.data as PropertyCategories;
   }
 
   /** enable arbitrary code expressions in mass set path */
@@ -209,8 +229,8 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
     return this;
   }
 
-  copy(): DataPath {
-    const ret = new DataPath();
+  copy(): DataPath<CTX, T, OWNER_TYPE, TARGET> {
+    const ret = new DataPath<CTX, T, OWNER_TYPE, TARGET>();
 
     ret.validStructs = this.validStructs.slice(0);
     ret.flag = this.flag;
@@ -225,19 +245,21 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
 
   /** this property should not be treated as something
    *  that should be kept track off in the undo stack*/
-  noUndo(): this {
-    this.categories.access?.assign({ undo: false });
+  noUndo(this: this & OnProperty): this {
+    this.data.access.undo = false;
     return this;
   }
 
-  setProp(prop: ToolPropertyBase): void {
-    this.data = prop as DataPathToolProperty;
+  setProp(prop: TARGET): void {
+    this.data = prop;
   }
 
   readOnly(): this {
     this.flag |= DataFlags.READ_ONLY;
 
-    this.categories.access?.assign({ readOnly: true });
+    if (this.data instanceof ToolPropertyBase) {
+      this.data.access.readOnly = true;
+    }
     return this;
   }
 
@@ -280,9 +302,7 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
     this.flag |= DataFlags.USE_CUSTOM_GETSET;
 
     if (this.type !== DataTypes.DYNAMIC_STRUCT && this.type !== DataTypes.STRUCT) {
-      const data = this.data as DataPathToolProperty;
-      data._getValue = data.getValue;
-      data._setValue = data.setValue;
+      const data = this.data as ToolPropertyBase;
 
       if (get) data.getValue = get;
 
@@ -325,7 +345,7 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
     cb: (this: CallbackThis<DATAREF, CTX, T>, val?: T, arg2?: unknown) => void
   ): this {
     if (this.type == DataTypes.PROP) {
-      (this.data as DataPathToolProperty).on(type, cb as toolprop.CallbackFn);
+      (this.data as ToolPropertyBase).on(type, cb as CallbackFn);
     } else {
       throw new Error("invalid call to DataPath.on");
     }
@@ -335,67 +355,67 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
 
   off(type: string, cb: (...args: unknown[]) => void): void {
     if (this.type === DataTypes.PROP) {
-      (this.data as DataPathToolProperty).off(type, cb);
+      (this.data as ToolPropertyBase).off(type, cb);
     }
   }
 
-  simpleSlider(): this {
-    this.categories.numeric?.ui.assign({ sliderStyle: "simple" });
+  simpleSlider(this: this & On<typeof Numeric>): this {
+    this.data.numeric.ui.sliderStyle = "simple";
     return this;
   }
 
-  rollerSlider(): this {
-    this.categories.numeric?.ui.assign({ sliderStyle: "roller" });
+  rollerSlider(this: this & On<typeof Numeric>): this {
+    this.data.numeric.ui.sliderStyle = "roller";
     return this;
   }
 
-  checkStrip(state: boolean = true): this {
-    this.categories.enum?.ui.assign({ checkboxes: state });
+  /** Shows an enum as a row of checkboxes in place of a dropdown. */
+  checkStrip(this: this & On<typeof Enum>, state = true): this {
+    this.data.enum.ui.checkboxes = state;
     return this;
   }
 
-  noUnits(): this {
-    this.baseUnit("none");
-    this.displayUnit("none");
+  noUnits(this: this & On<typeof UnitSpec>): this {
+    return this.unit("none");
+  }
+
+  baseUnit(this: this & On<typeof UnitSpec>, unit: string): this {
+    this.data.units.base = unit;
     return this;
   }
 
-  baseUnit(unit: string): this {
-    (this.data as DataPathToolProperty).setBaseUnit(unit);
+  displayUnit(this: this & On<typeof UnitSpec>, unit: string): this {
+    this.data.units.display = unit;
     return this;
   }
 
-  displayUnit(unit: string): this {
-    (this.data as DataPathToolProperty).setDisplayUnit(unit);
+  unit(this: this & On<typeof UnitSpec>, unit: string): this {
+    this.data.units.assign({ base: unit, display: unit });
     return this;
   }
 
-  unit(unit: string): this {
-    return this.baseUnit(unit).displayUnit(unit);
-  }
-
-  editAsBaseUnit(): this {
-    this.categories.units?.ui.assign({ editAsBaseUnit: true });
+  editAsBaseUnit(this: this & On<typeof UnitSpec>): this {
+    this.data.units.ui.editAsBaseUnit = true;
     return this;
   }
 
-  range(min: number, max: number): this {
-    (this.data as DataPathToolProperty).setRange(min, max);
+  range(this: this & On<typeof Numeric>, min: number, max: number): this {
+    this.data.numeric.range = rangeOf(min, max);
     return this;
   }
 
-  uiRange(min: number, max: number): this {
-    (this.data as DataPathToolProperty).setUIRange(min, max);
+  uiRange(this: this & On<typeof Numeric>, min: number, max: number): this {
+    this.data.numeric.uiRange = rangeOf(min, max);
     return this;
   }
 
-  decimalPlaces(n: number): this {
-    (this.data as DataPathToolProperty).setDecimalPlaces(n);
+  decimalPlaces(this: this & On<typeof Numeric>, n: number): this {
+    this.data.numeric.decimalPlaces = n;
     return this;
   }
 
-  sliderDisplayExp(f: number): this {
-    (this.data as DataPathToolProperty).setSliderDisplayExp(f);
+  sliderDisplayExp(this: this & On<typeof Numeric>, f: number): this {
+    this.data.numeric.sliderDisplayExp = f;
     return this;
   }
 
@@ -413,35 +433,35 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
     return this;
   }
 
-  expRate(exp: number): this {
-    (this.data as DataPathToolProperty).setExpRate(exp);
+  expRate(this: this & On<typeof Numeric>, exp: number): this {
+    this.data.numeric.expRate = exp;
     return this;
   }
 
-  slideSpeed(speed: number): this {
-    (this.data as DataPathToolProperty).setSlideSpeed(speed);
+  slideSpeed(this: this & On<typeof Numeric>, speed: number): this {
+    this.data.numeric.slideSpeed = speed;
     return this;
   }
 
   /**adds a slider for moving vector component sliders simultaneously*/
-  uniformSlider(state: boolean = true): this {
-    (this.data as DataPathToolProperty).uniformSlider(state);
-
+  uniformSlider(this: this & On<typeof Numeric>, state = true): this {
+    this.data.numeric.ui.uniformSlider = state;
     return this;
   }
 
-  radix(r: number): this {
-    (this.data as DataPathToolProperty).setRadix(r);
+  radix(this: this & On<typeof Integer>, r: number): this {
+    this.data.integer.radix = r;
     return this;
   }
 
-  relativeStep(s: number): this {
-    (this.data as DataPathToolProperty).setRelativeStep(s);
+  /** The step, as one that grows with the value. */
+  relativeStep(this: this & On<typeof Numeric>, s: number): this {
+    this.data.numeric.assign({ step: s, stepIsRelative: true });
     return this;
   }
 
-  step(s: number): this {
-    (this.data as DataPathToolProperty).setStep(s);
+  step(this: this & On<typeof Numeric>, s: number): this {
+    this.data.numeric.step = s;
     return this;
   }
 
@@ -455,41 +475,41 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
     return this;
   }
 
-  icon(i: number): this {
-    (this.data as DataPathToolProperty).setIcon(i);
+  icon(this: this & OnProperty, i: number): this {
+    this.data.icon = i;
     return this;
   }
 
-  icon2(i: number): this {
-    (this.data as DataPathToolProperty).setIcon2(i);
+  icon2(this: this & OnProperty, i: number): this {
+    this.data.icon2 = i;
     return this;
   }
 
-  icons(icons: Record<string, number>): this {
-    //for enum/flag properties
-    (this.data as DataPathToolProperty).addIcons(icons);
+  /** Icons by item, for an enum, flags or a string set, and by component for a vector. */
+  icons(this: this & OnItems, icons: Record<string, number>): this {
+    itemLabels(this.data).assign({ icons });
     return this;
   }
 
   /** secondary icons (e.g. disabled states) */
-  icons2(icons: Record<string, number>): this {
-    (this.data as DataPathToolProperty).addIcons2(icons);
+  icons2(this: this & OnNamedItems, icons2: Record<string, number>): this {
+    itemLabels(this.data).assign({ icons2 });
     return this;
   }
 
-  descriptions(description_map: Record<string, string>): this {
-    //for enum/flag properties
-    (this.data as DataPathToolProperty).addDescriptions(description_map);
+  /** Descriptions by item or component, as `icons` takes them. */
+  descriptions(this: this & OnItems, descriptions: Record<string, string>): this {
+    itemLabels(this.data).assign({ descriptions });
     return this;
   }
 
-  uiNames(uinames: Record<string, string>): this {
-    (this.data as DataPathToolProperty).addUINames(uinames);
+  uiNames(this: this & OnNamedItems, uiNames: Record<string, string>): this {
+    itemLabels(this.data).assign({ uiNames });
     return this;
   }
 
-  description(d: string): this {
-    (this.data as DataPathToolProperty).description = d;
+  description(this: this & OnProperty, d: string): this {
+    this.data.description = d;
     return this;
   }
 }

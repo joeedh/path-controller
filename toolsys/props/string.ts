@@ -53,28 +53,6 @@ abstract class TextProperty<TYPE extends string> extends ToolPropertyBase<
     super.setValue(val);
   }
 
-  /** How long a text area waits after a key before it writes, in milliseconds. */
-  setIdleTimeout(timeout: number): this {
-    this.text.idleTimeout = timeout;
-    return this;
-  }
-
-  /** Should a text area be used to edit this property? */
-  setMultiline(multiline: boolean): this {
-    this.text.ui.multiline = multiline;
-    return this;
-  }
-
-  /**
-   * Should a rich text field edit this property? A format name (`"markdown"`) picks the
-   * document format the field uses; `true` is the plain block form.
-   */
-  setRichText(state: boolean | string): this {
-    this.text.ui.richText = state !== false;
-    this.text.richTextFormat = typeof state === "string" ? state : undefined;
-    return this;
-  }
-
   loadSTRUCT(reader: StructReader<this>): void {
     super.loadSTRUCT(reader);
 
