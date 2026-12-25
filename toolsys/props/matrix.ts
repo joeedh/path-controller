@@ -1,9 +1,8 @@
 import { Matrix4 } from "../../util/vectormath";
-import { PropTypes } from "../toolprop_abstract";
 import nstructjs from "../../util/struct";
-import { ToolProperty, type OptionsOf } from "./base";
+import { ToolPropertyBase, type OptionsOf } from "./base";
 
-export class Mat4Property extends ToolProperty<Matrix4, PropTypes["MATRIX4"]> {
+export class Mat4Property extends ToolPropertyBase<Matrix4, "mat4"> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
@@ -12,9 +11,9 @@ toolprop.Mat4Property {
 }
 `
   );
-  static PROP_TYPE_ID = PropTypes.MATRIX4;
+  static readonly type = "mat4";
 
-  constructor(value?: unknown, options?: OptionsOf<readonly [], PropTypes["MATRIX4"]>) {
+  constructor(value?: unknown, options?: OptionsOf<readonly []>) {
     super(options);
     this.data = new Matrix4(value as Matrix4 | number[] | undefined);
   }
@@ -56,5 +55,3 @@ toolprop.Mat4Property {
     (b.data as Matrix4).load(this.data as Matrix4);
   }
 }
-
-ToolProperty.internalRegister(Mat4Property);

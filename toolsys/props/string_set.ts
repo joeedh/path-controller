@@ -1,9 +1,8 @@
 import * as util from "../../util/util";
-import { PropTypes } from "../toolprop_abstract";
 import nstructjs from "../../util/struct";
 import type { StructReader } from "../../util/nstructjs";
 import {
-  ToolProperty,
+  ToolPropertyBase,
   type UtilStringSet,
   type UINameMap,
   type DescriptionMap,
@@ -17,9 +16,9 @@ import { takeField } from "./saved_fields";
 const STRING_SET_CATEGORIES = [Access, StringSet] as const;
 
 /** Like `FlagProperty`, with strings in place of bits. */
-export class StringSetProperty extends ToolProperty<
+export class StringSetProperty extends ToolPropertyBase<
   UtilStringSet,
-  PropTypes["STRSET"],
+  "stringSet",
   typeof STRING_SET_CATEGORIES
 > {
   static STRUCT = nstructjs.inlineRegister(
@@ -30,7 +29,7 @@ toolprop.StringSetProperty {
   values : iterkeys(string) | this.stringSet.values;
 }`
   );
-  static PROP_TYPE_ID = PropTypes.STRSET;
+  static readonly type = "stringSet";
   static categories = STRING_SET_CATEGORIES;
 
   declare stringSet: StringSet;
@@ -38,7 +37,7 @@ toolprop.StringSetProperty {
 
   constructor(
     value?: StringSetDefinition | null,
-    options?: OptionsOf<typeof STRING_SET_CATEGORIES, PropTypes["STRSET"]>
+    options?: OptionsOf<typeof STRING_SET_CATEGORIES>
   ) {
     super(options);
 
@@ -163,5 +162,3 @@ toolprop.StringSetProperty {
     this.value = new util.set(this.value as any) as UtilStringSet;
   }
 }
-
-ToolProperty.internalRegister(StringSetProperty);

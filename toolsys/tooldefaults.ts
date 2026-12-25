@@ -1,4 +1,4 @@
-import { ToolProperty } from "./toolprop";
+import { ToolPropertyBase } from "./toolprop";
 import type { MacroClassType } from "./toolmacro";
 import type { IToolOpConstructor } from "./toolop";
 import type { ToolRegistry } from "./toolregistry";
@@ -41,7 +41,7 @@ export class ToolPropertyCache {
     return obj;
   }
 
-  static getPropKey(_cls: unknown, key: string, prop: ToolProperty): string {
+  static getPropKey(_cls: unknown, key: string, prop: ToolPropertyBase): string {
     return prop.apiname && prop.apiname.length > 0 ? prop.apiname : key;
   }
 
@@ -61,7 +61,7 @@ export class ToolPropertyCache {
   }
 
   /** The apiname a property is stored and bound under. */
-  static _accessorName(key: string, prop: ToolProperty): string {
+  static _accessorName(key: string, prop: ToolPropertyBase): string {
     return prop.apiname !== undefined && prop.apiname.length > 0 ? prop.apiname : key;
   }
 
@@ -72,7 +72,7 @@ export class ToolPropertyCache {
   _ensureValues(
     cls: IToolOpConstructor | MacroClassType,
     key: string,
-    prop: ToolProperty
+    prop: ToolPropertyBase
   ): Record<string, any> | undefined {
     const path = ToolPropertyCache._splitToolpath(cls);
 
@@ -101,18 +101,22 @@ export class ToolPropertyCache {
   static getFullPath(
     cls: IToolOpConstructor | MacroClassType,
     key: string,
-    prop: ToolProperty
+    prop: ToolPropertyBase
   ): string {
     const toolpath = cls.tooldef()!.toolpath!.trim();
     const propKey = ToolPropertyCache.getPropKey(cls, key, prop);
     return `${toolpath}.${propKey}`;
   }
 
-  useDefault(cls: IToolOpConstructor | MacroClassType, key: string, prop: ToolProperty): boolean {
+  useDefault(
+    cls: IToolOpConstructor | MacroClassType,
+    key: string,
+    prop: ToolPropertyBase
+  ): boolean {
     return this.userSetMap.has(ToolPropertyCache.getFullPath(cls, key, prop));
   }
 
-  has(cls: IToolOpConstructor | MacroClassType, key: string, prop: ToolProperty): boolean {
+  has(cls: IToolOpConstructor | MacroClassType, key: string, prop: ToolPropertyBase): boolean {
     if (prop.access.noDefault) {
       return false;
     }
@@ -126,7 +130,7 @@ export class ToolPropertyCache {
   get<T>(
     cls: IToolOpConstructor | MacroClassType,
     key: string,
-    prop: ToolProperty<T>
+    prop: ToolPropertyBase<T>
   ): T | undefined {
     if ((cls as any)._IsToolMacro) {
       return undefined;
@@ -145,7 +149,7 @@ export class ToolPropertyCache {
   set<T>(
     cls: IToolOpConstructor | MacroClassType,
     key: string,
-    prop: ToolProperty<T>
+    prop: ToolPropertyBase<T>
   ): this | undefined {
     if ((cls as any)._IsToolMacro) {
       return;

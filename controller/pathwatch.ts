@@ -16,7 +16,7 @@
  * (`DataPathWatcher.tick`) and the structural epoch.
  */
 import type { ContextLike, ModelInterface } from "./controller_abstract";
-import type { ToolPropertyTypes } from "../toolsys";
+import type { ToolPropertyBase } from "../toolsys";
 import { print_stack } from "../util/util";
 import { Matrix4 } from "../util/vectormath";
 import { activityOn, notePathNotify, notePollTick, setPathWorkProbe } from "../toolsys/activity";
@@ -42,8 +42,8 @@ export interface PathWatchInfo {
   /** false when the path failed to resolve (read as `undefined`). */
   resolved: boolean;
   path: string;
-  /** the resolved leaf ToolProperty, when the path has one. */
-  prop: ToolPropertyTypes | undefined;
+  /** the resolved leaf ToolPropertyBase, when the path has one. */
+  prop: ToolPropertyBase | undefined;
   /** whether this callback came from a push notification or a poll tick. */
   source: "push" | "poll";
 }
@@ -344,7 +344,7 @@ export class DataPathWatcher<CTX extends ContextLike = ContextLike> {
   private subscribed = false;
   private dirtyFlag = false;
   private lastGen = -1;
-  private prop: ToolPropertyTypes | undefined = undefined;
+  private prop: ToolPropertyBase | undefined = undefined;
   private snapshot: unknown = undefined;
   private hasSnapshot = false;
   /** The object a `[CreateSnapshot]` snapshot was taken of; weak, since no model object is

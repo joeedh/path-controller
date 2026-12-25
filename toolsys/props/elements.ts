@@ -1,9 +1,9 @@
 import type { Curve1D } from "../../curve/curve1d";
-import type { ToolProperty } from "./base";
+import type { ToolPropertyBase } from "./base";
 import { Category, type FieldsOf } from "./category";
 
 /** The value is a list of properties, all of one kind. */
-export class Elements<T extends ToolProperty = ToolProperty> extends Category<T[]> {
+export class Elements<T extends ToolPropertyBase = ToolPropertyBase> extends Category<T[]> {
   static readonly key = "elements";
   static readonly fields: FieldsOf<Elements> = {
     template: { type: "object", default: undefined },

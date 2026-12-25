@@ -43,13 +43,13 @@ import { parsePathOverrides } from "./path_overrides";
 import * as parseutil from "../util/parseutil";
 import { print_stack } from "../util/util";
 import { ToolOp, ToolDef } from "../toolsys/toolop";
-import { PropTypes } from "../toolsys/toolprop";
 import * as util from "../util/util";
 import { DataPathSetOp } from "./controller_ops";
+import { isBitfield, itemsOf } from "./item_props";
 import { Curve1DProperty } from "../curve/curve1d_toolprop";
 import type { KeyMap } from "../util/simple_events";
 import type { Vector2Like, Vector3Like, Vector4Like } from "../util/vectormath";
-import { ToolPropertyTypes, Vector } from "../toolsys";
+import { Vector } from "../toolsys";
 import type { Curve1D } from "../curve/curve1d";
 
 import {
@@ -137,7 +137,7 @@ import { ContextLike, ModelInterface, ResolvePathResult } from "./controller_abs
 
 export { DataPathError, DataFlags } from "./controller_base";
 
-import { ToolProperty, IntProperty } from "../toolsys/toolprop";
+import { ToolPropertyBase, IntProperty } from "../toolsys/toolprop";
 
 Symbol.ToolID = Symbol("toolid");
 
@@ -208,7 +208,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
       //direct properties
 
       if (m2.type === DataTypes.PROP) {
-        m2.data = (m2.data as ToolProperty).copy() as unknown as typeof m2.data;
+        m2.data = (m2.data as ToolPropertyBase).copy() as unknown as typeof m2.data;
       }
 
       ret.add(m2);
@@ -240,7 +240,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
     const dpath = new DataPath(
       path,
       apiname,
-      ret as unknown as ToolProperty,
+      ret as unknown as ToolPropertyBase,
       DataTypes.DYNAMIC_STRUCT
     );
     dpath.validStructs = validStructs ?? [];
@@ -260,7 +260,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   ): DS {
     const ret = existing_struct ? existing_struct : (new DataStruct() as DS);
 
-    const dpath = new DataPath(path, apiname, ret as unknown as ToolProperty, DataTypes.STRUCT);
+    const dpath = new DataPath(path, apiname, ret as unknown as ToolPropertyBase, DataTypes.STRUCT);
     ret.inheritFlag |= this.inheritFlag;
     ret.dpath = dpath;
 
@@ -268,15 +268,15 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
     return ret;
   }
 
-  customGet(getter: (this: ToolProperty) => unknown): this {
+  customGet(getter: (this: ToolPropertyBase) => unknown): this {
     this.dpath!.customGet(getter);
 
     return this;
   }
 
   customGetSet(
-    getter: (this: ToolProperty) => unknown,
-    setter: (this: ToolProperty, val: unknown) => void
+    getter: (this: ToolPropertyBase) => unknown,
+    setter: (this: ToolPropertyBase, val: unknown) => void
   ): this {
     this.dpath!.customGetSet(getter, setter);
 
@@ -532,7 +532,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
   flags(path: string, apiname: string, enumdef: any, uiname?: string, description?: string) {
     let prop;
 
-    if (enumdef === undefined || !(enumdef instanceof toolprop.ToolProperty)) {
+    if (enumdef === undefined || !(enumdef instanceof toolprop.ToolPropertyBase)) {
       prop = new toolprop.FlagProperty(undefined, { enum: enumdef, apiname, uiname, description });
     } else {
       prop = enumdef;
@@ -556,7 +556,7 @@ export class DataStruct<CTX extends ContextLike = ContextLike, STRUCT = unknown>
     this.members.remove(m);
   }
 
-  fromToolProp<P extends ToolProperty, T = P["type"]>(
+  fromToolProp<P extends ToolPropertyBase, T = P["type"]>(
     path: string,
     prop: P,
     apiname = prop.apiname?.length ? prop.apiname : path
@@ -679,19 +679,19 @@ class ToolDefaultsView {
   /* The four questions ToolPropertyCache answers, routed to the registry that owns the
      class rather than to whichever one happens to be listed first. */
 
-  useDefault(cls: IToolOpConstructor, key: string, prop: ToolProperty): boolean {
+  useDefault(cls: IToolOpConstructor, key: string, prop: ToolPropertyBase): boolean {
     return defaultsFor(cls).useDefault(cls, key, prop);
   }
 
-  has(cls: IToolOpConstructor, key: string, prop: ToolProperty): boolean {
+  has(cls: IToolOpConstructor, key: string, prop: ToolPropertyBase): boolean {
     return defaultsFor(cls).has(cls, key, prop);
   }
 
-  get<T>(cls: IToolOpConstructor, key: string, prop: ToolProperty<T>): T | undefined {
+  get<T>(cls: IToolOpConstructor, key: string, prop: ToolPropertyBase<T>): T | undefined {
     return defaultsFor(cls).get(cls, key, prop);
   }
 
-  set<T>(cls: IToolOpConstructor, key: string, prop: ToolProperty<T>): void {
+  set<T>(cls: IToolOpConstructor, key: string, prop: ToolPropertyBase<T>): void {
     defaultsFor(cls).set(cls, key, prop);
   }
 }
@@ -774,10 +774,10 @@ export class DataAPI<CTX extends ContextLike = ContextLike> extends ModelInterfa
   }
 
   /**
-   * The struct a path continues into past a property of `propType` (see
+   * The struct a path continues into past a property whose `type` is `propType` (see
    * `registerPropertyStruct`), built on this api the first time it is asked for.
    */
-  propertyStruct(propType: number): DataStruct | undefined {
+  propertyStruct(propType: string): DataStruct | undefined {
     return propertyStructOf(this as unknown as DataAPI, propType);
   }
 
@@ -902,7 +902,7 @@ export class DataAPI<CTX extends ContextLike = ContextLike> extends ModelInterfa
           uiname = key;
         }
 
-        prop2.uiname = ToolProperty.makeUIName(uiname);
+        prop2.uiname = ToolPropertyBase.makeUIName(uiname);
         prop2.description = prop2.description || prop2.uiname;
 
         st.add(new DataPath(name, name, prop2));
@@ -1276,7 +1276,7 @@ An example of a more complicated expression might be:
     parserStackCur--;
 
     if (ret?.prop && ret.dpath && ret.dpath.flag & DataFlags.USE_CUSTOM_PROP_GETTER) {
-      ret.prop = this.getPropOverride(ctx, inpath, ret.dpath, ret.obj) as ToolPropertyTypes;
+      ret.prop = this.getPropOverride(ctx, inpath, ret.dpath, ret.obj);
     }
 
     if (ret?.prop && ret.dpath?.ui_name_get) {
@@ -1286,7 +1286,7 @@ An example of a more complicated expression might be:
         dataref : ret.obj,
       };
 
-      const name = ret.dpath.ui_name_get.call(dummy as unknown as ToolProperty);
+      const name = ret.dpath.ui_name_get.call(dummy as unknown as ToolPropertyBase);
 
       ret.prop.uiname = "" + name;
     }
@@ -1294,19 +1294,19 @@ An example of a more complicated expression might be:
     return ret;
   }
 
-  getPropOverride<P extends ToolProperty | ToolPropertyTypes>(
+  getPropOverride<P extends ToolPropertyBase>(
     ctx: CTX,
     path: string,
     dpath: DataPath,
     obj: any,
-    prop = dpath.data as ToolProperty
+    prop = dpath.data as ToolPropertyBase
   ): P {
     using execCtx = prop.execWithContext();
     execCtx.ctx = ctx;
     execCtx.datapath = path;
     execCtx.dataref = obj;
 
-    const newprop = getTempProp<P>(prop.type);
+    const newprop = getTempProp(prop.constructor as new () => P);
     prop.copyTo(newprop);
     dpath.propGetter!.call(prop, newprop);
     return newprop;
@@ -1336,7 +1336,7 @@ An example of a more complicated expression might be:
     let subkey: string | number | undefined;
     let lastobj2: any | undefined;
     let lastkey: string | number | undefined;
-    let prop: ToolPropertyTypes | undefined;
+    let prop: ToolPropertyBase | undefined;
     let lastdpath: DataPath | undefined;
     let enclosing: EnclosingProperty | undefined;
 
@@ -1465,11 +1465,11 @@ An example of a more complicated expression might be:
           throw new DataPathError("dynamic struct error for path: " + inpath);
         }
       } else {
-        prop = dpath.data as ToolPropertyTypes;
+        prop = dpath.data as ToolPropertyBase;
       }
 
       if (prop && dpath.flag & DataFlags.USE_CUSTOM_PROP_GETTER) {
-        prop = this.getPropOverride(ctx, inpath, dpath, obj) as ToolPropertyTypes;
+        prop = this.getPropOverride(ctx, inpath, dpath, obj);
       }
 
       if (dpath.path.search(/\./) >= 0) {
@@ -1510,8 +1510,9 @@ An example of a more complicated expression might be:
               obj = undefined;
             }
 
-            if (typeof obj === "string" && prop.type & (PropTypes.ENUM | PropTypes.FLAG)) {
-              obj = prop.enum.values[obj];
+            const items = itemsOf(prop);
+            if (typeof obj === "string" && items) {
+              obj = items.values[obj];
             }
           } else {
             fakeprop.ctx = ctx;
@@ -1535,6 +1536,8 @@ An example of a more complicated expression might be:
         break;
       }
 
+      const items = itemsOf(prop);
+
       if (t.type === "DOT") {
         p.next();
 
@@ -1542,12 +1545,12 @@ An example of a more complicated expression might be:
         // value there it resolves no further, as before
         const sub =
           prop !== undefined && dpath.type === DataTypes.PROP && obj !== undefined && obj !== null
-            ? this.propertyStruct((prop as ToolProperty).type)
+            ? this.propertyStruct((prop as ToolPropertyBase).type)
             : undefined;
         if (sub !== undefined) {
           enclosing = {
             dpath,
-            prop : prop as ToolProperty,
+            prop : prop as ToolPropertyBase,
             owner: lastobj,
             value: obj,
             path : inpath.slice(0, t.lexpos).trim(),
@@ -1555,11 +1558,7 @@ An example of a more complicated expression might be:
           dstruct = sub;
           prop = undefined;
         }
-      } else if (
-        t.type === "EQUALS" &&
-        prop !== undefined &&
-        (prop as ToolProperty).type & (PropTypes.ENUM | PropTypes.FLAG)
-      ) {
+      } else if (t.type === "EQUALS" && items) {
         p.expect("EQUALS");
 
         const t2 = p.peeknext();
@@ -1570,24 +1569,20 @@ An example of a more complicated expression might be:
         const val1 = val;
 
         if (typeof val == "string") {
-          val = (prop as toolprop.EnumProperty).enum.values[val];
+          val = items.values[val];
         }
 
         if (val === undefined) {
           throw new DataPathError("unknown value " + val1);
         }
 
-        if (val in (prop as toolprop.EnumProperty).enum.keys) {
-          subkey = (prop as toolprop.EnumProperty).enum.keys[val];
+        if (val in items.keys) {
+          subkey = items.keys[val];
         }
 
         key = dpath.path;
         obj = !!(lastobj[key] == val);
-      } else if (
-        t.type === "AND" &&
-        prop !== undefined &&
-        (prop as ToolProperty).type & (PropTypes.ENUM | PropTypes.FLAG)
-      ) {
+      } else if (t.type === "AND" && items) {
         p.expect("AND");
 
         const t2 = p.peeknext();
@@ -1598,24 +1593,20 @@ An example of a more complicated expression might be:
         const val1 = val;
 
         if (typeof val == "string") {
-          val = (prop as toolprop.EnumProperty).enum.values[val];
+          val = items.values[val];
         }
 
         if (val === undefined) {
           throw new DataPathError("unknown value " + val1);
         }
 
-        if (val in (prop as toolprop.EnumProperty).enum.keys) {
-          subkey = (prop as toolprop.EnumProperty).enum.keys[val];
+        if (val in items.keys) {
+          subkey = items.keys[val];
         }
 
         key = dpath.path;
         obj = !!(lastobj[key] & (val as number));
-      } else if (
-        t.type === "LSBRACKET" &&
-        prop !== undefined &&
-        (prop as toolprop.EnumProperty).type & (PropTypes.ENUM | PropTypes.FLAG)
-      ) {
+      } else if (t.type === "LSBRACKET" && items) {
         p.expect("LSBRACKET");
 
         const t2 = p.peeknext();
@@ -1628,16 +1619,16 @@ An example of a more complicated expression might be:
         const enumProp = prop as toolprop.EnumProperty;
 
         if (typeof val == "string") {
-          val = enumProp.enum.values[val];
+          val = items.values[val];
         }
 
         if (val === undefined) {
-          console.warn(inpath, enumProp.enum.values, val1, prop);
+          console.warn(inpath, items.values, val1, prop);
           throw new DataPathError("unknown value " + val1);
         }
 
-        if (val in enumProp.enum.keys) {
-          subkey = enumProp.enum.keys[val];
+        if (val in items.keys) {
+          subkey = items.keys[val];
         }
 
         let bitfield;
@@ -1664,18 +1655,18 @@ An example of a more complicated expression might be:
         if (lastobj === undefined && !ignoreExistence) {
           throw new DataPathError("no data for path " + inpath);
         } else if (lastobj !== undefined) {
-          if (enumProp.type === PropTypes.ENUM) {
-            obj = !!(bitfield === val);
-          } else {
+          if (isBitfield(prop)) {
             obj = !!(bitfield & (val as number));
+          } else {
+            obj = bitfield === val;
           }
         }
 
         p.expect("RSBRACKET");
       } else if (
         t.type === "LSBRACKET" &&
-        prop instanceof ToolProperty &&
-        (prop as ToolProperty).has(Vector)
+        prop instanceof ToolPropertyBase &&
+        (prop as ToolPropertyBase).has(Vector)
       ) {
         p.expect("LSBRACKET");
         const num = p.expect("NUM");
@@ -1717,8 +1708,9 @@ An example of a more complicated expression might be:
       }
     }
 
-    if (prop && (prop as ToolProperty).type & (PropTypes.ENUM | PropTypes.FLAG)) {
-      (prop as toolprop.EnumProperty).checkMeta();
+    if (itemsOf(prop)) {
+      // brings the items up to date, as EnumProperty.checkMeta does
+      prop!._fire("meta", prop);
     }
 
     return {

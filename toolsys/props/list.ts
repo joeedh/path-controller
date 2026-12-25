@@ -1,7 +1,6 @@
-import { PropTypes } from "../toolprop_abstract";
 import nstructjs from "../../util/struct";
 import type { StructReader } from "../../util/nstructjs";
-import { ToolProperty, PropClasses, type OptionsOf, type ToolPropertyConstructor } from "./base";
+import { ToolPropertyBase, type OptionsOf } from "./base";
 import { Access } from "./access";
 import { Elements } from "./elements";
 import { takeField } from "./saved_fields";
@@ -11,8 +10,8 @@ const LIST_CATEGORIES = [Access, Elements] as const;
 /**
  * List of other tool props (all of one type)
  */
-export class ListProperty<ToolPropType extends ToolProperty = ToolProperty> //
-  extends ToolProperty<ToolPropType[], PropTypes["PROPLIST"], typeof LIST_CATEGORIES>
+export class ListProperty<ToolPropType extends ToolPropertyBase = ToolPropertyBase> //
+  extends ToolPropertyBase<ToolPropType[], "list", typeof LIST_CATEGORIES>
 {
   static STRUCT = nstructjs.inlineRegister(
     this,
@@ -22,28 +21,22 @@ toolprop.ListProperty {
   value : array(abstract(ToolProperty));
 }`
   );
-  static PROP_TYPE_ID = PropTypes.PROPLIST;
+  static readonly type = "list";
   static categories = LIST_CATEGORIES;
   static categoryDefaults = { access: { saveLastValue: false } };
 
   declare elements: Elements<ToolPropType>;
   value: ToolPropType[];
 
-  /**
-   * `template` is what a new element is a copy of. It can also be a property class, or the
-   * `PropTypes` number of one.
-   */
+  /** `template` is what a new element is a copy of. */
   constructor(
-    template?: ToolProperty<unknown> | number | ToolPropertyConstructor,
+    template?: ToolPropertyBase,
     value: Iterable<unknown> = [],
-    options?: Omit<OptionsOf<typeof LIST_CATEGORIES, PropTypes["PROPLIST"]>, "template">
+    options?: Omit<OptionsOf<typeof LIST_CATEGORIES>, "template">
   ) {
     super(options);
 
-    const from = typeof template === "number" ? PropClasses[template] : template;
-    this.elements.template = (
-      from instanceof ToolProperty ? from.copy() : from && new (from as new () => ToolProperty)()
-    ) as ToolPropType | undefined;
+    this.elements.template = template?.copy() as ToolPropType | undefined;
     this.value = [];
 
     for (const val of value) {
@@ -119,7 +112,7 @@ toolprop.ListProperty {
   }
 
   push(item?: ToolPropType | unknown): ToolPropType {
-    if (!(item instanceof ToolProperty)) {
+    if (!(item instanceof ToolPropertyBase)) {
       const prop = this.elements.template!.copy() as ToolPropType;
       if (item !== undefined) {
         prop.setValue(item);
@@ -188,5 +181,3 @@ toolprop.ListProperty {
     })() as unknown as IterableIterator<ReturnType<ToolPropType["getValue"]>>;
   }
 }
-
-ToolProperty.internalRegister(ListProperty);

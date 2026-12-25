@@ -1,9 +1,8 @@
 import * as util from "../../util/util";
-import { PropTypes } from "../toolprop_abstract";
 import nstructjs from "../../util/struct";
 import type { StructReader } from "../../util/nstructjs";
 import {
-  ToolProperty,
+  ToolPropertyBase,
   type CallbackFn,
   type UINameMap,
   type DescriptionMap,
@@ -94,23 +93,23 @@ const ITEMS_SCRIPT = `
 `;
 
 /** The options of a property with items, whose values have the type `VALUE`. */
-type ItemPropertyOptions<
-  C extends readonly CategoryClass[],
-  TYPE extends number,
-  VALUE extends string | number,
-> = Omit<OptionsOf<C, TYPE>, "enum"> & Pick<EnumItemOptions<VALUE>, "enum">;
+type ItemPropertyOptions<C extends readonly CategoryClass[], VALUE extends string | number> = Omit<
+  OptionsOf<C>,
+  "enum"
+> &
+  Pick<EnumItemOptions<VALUE>, "enum">;
 
 /** What `EnumProperty` and `FlagProperty` do alike with their items. */
 abstract class ItemProperty<
-  TYPE extends number,
+  TYPE extends string,
   VALUE extends string | number,
   C extends readonly CategoryClass[],
-> extends ToolProperty<VALUE, TYPE, C> {
+> extends ToolPropertyBase<VALUE, TYPE, C> {
   declare enum: Enum<VALUE>;
 
   /** `value` is a key or a value of the enum, and defaults to its first item. */
-  constructor(value?: string | number, options?: ItemPropertyOptions<C, TYPE, VALUE>) {
-    super(options as OptionsOf<C, TYPE> | undefined);
+  constructor(value?: string | number, options?: ItemPropertyOptions<C, VALUE>) {
+    super(options as OptionsOf<C> | undefined);
 
     const definition = options?.enum;
     if (definition === undefined) {
@@ -151,20 +150,14 @@ abstract class ItemProperty<
 
   calcHash(digest: util.HashDigest = new util.HashDigest()): number {
     this.checkMeta();
-    const { keys } = this.enum;
-    for (const value in keys) {
-      digest.add(value);
-      digest.add(keys[value]);
-    }
-
-    return digest.get();
+    return this.enum.calcHash(digest);
   }
 
   /** Replaces the items, with another property's or with the ones of a definition. */
   updateDefinition(
-    source: (ToolProperty & { enum: Enum }) | EnumDefinition<string | number>
+    source: (ToolPropertyBase & { enum: Enum }) | EnumDefinition<string | number>
   ): this {
-    if (source instanceof ToolProperty) {
+    if (source instanceof ToolPropertyBase) {
       this.enum.load(source.enum as Enum<VALUE>);
     } else {
       this.enum.define(source as EnumDefinition<VALUE>);
@@ -269,7 +262,7 @@ abstract class ItemProperty<
     // its key is taken as filled
     const given =
       (takeField(this, "_given") as string[] | undefined) ??
-      Object.keys(descriptions).filter((k) => descriptions[k] !== ToolProperty.makeUIName(k));
+      Object.keys(descriptions).filter((k) => descriptions[k] !== ToolPropertyBase.makeUIName(k));
 
     this.enum.load({
       descriptions,
@@ -293,21 +286,20 @@ const ENUM_CATEGORIES = [Access, Enum] as const;
 
 /** One of a set of items. */
 export class EnumProperty<VALUE extends string | number = string | number> extends ItemProperty<
-  PropTypes["ENUM"],
+  "enum",
   VALUE,
   typeof ENUM_CATEGORIES
 > {
-  static PROP_TYPE_ID = PropTypes["ENUM"];
+  static readonly type = "enum";
   static STRUCT = nstructjs.inlineRegister(this, `EnumProperty { ${ITEMS_SCRIPT} }`);
   static categories = ENUM_CATEGORIES;
 }
-ToolProperty.internalRegister(EnumProperty);
 
 const FLAG_CATEGORIES = [Access, Enum, Bitfield] as const;
 
 /** Any number of a set of items at once, as the bits of a number. */
-export class FlagProperty extends ItemProperty<PropTypes["FLAG"], number, typeof FLAG_CATEGORIES> {
-  static PROP_TYPE_ID = PropTypes["FLAG"];
+export class FlagProperty extends ItemProperty<"flag", number, typeof FLAG_CATEGORIES> {
+  static readonly type = "flag";
   static STRUCT = nstructjs.inlineRegister(this, `FlagProperty { ${ITEMS_SCRIPT} }`);
   static categories = FLAG_CATEGORIES;
 
@@ -318,7 +310,7 @@ export class FlagProperty extends ItemProperty<PropTypes["FLAG"], number, typeof
     this.data = bitmask as number;
 
     //do not trigger EnumProperty's setValue
-    ToolProperty.prototype.setValue.call(this, bitmask as number);
+    ToolPropertyBase.prototype.setValue.call(this, bitmask as number);
   }
 
   /** A flag argument may name several bits at once, e.g. `"VERTEX|HANDLE"`. */
@@ -342,5 +334,3 @@ export class FlagProperty extends ItemProperty<PropTypes["FLAG"], number, typeof
     return super.parseArg(arg);
   }
 }
-
-ToolProperty.internalRegister(FlagProperty);

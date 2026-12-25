@@ -1,6 +1,6 @@
 import type { DataAPI, DataStruct } from "../controller/controller";
 import { registerPropertyStruct } from "../controller/property_structs";
-import { EnumProperty, PropTypes } from "../toolsys/toolprop";
+import { EnumProperty } from "../toolsys/toolprop";
 import type { Vector2 } from "../util/vectormath";
 import { Curve1D } from "./curve1d";
 import { CurveConstructors, CurveTypeData } from "./curve1d_base";
@@ -248,4 +248,4 @@ export function defineCurve1DAPI(api: DataAPI): DataStruct {
   return defineCurve(api, generators);
 }
 
-registerPropertyStruct(PropTypes.CURVE, defineCurve1DAPI);
+registerPropertyStruct("curve", defineCurve1DAPI);

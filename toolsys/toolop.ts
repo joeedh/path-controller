@@ -70,7 +70,7 @@
 import nstructjs from "../util/struct";
 import * as events from "../util/events";
 import { keymap } from "../util/simple_events";
-import { PropTypes, ToolProperty } from "./toolprop";
+import { ToolPropertyBase } from "./toolprop";
 import { ContextLike, ToolOpAny } from "../controller";
 import { StructableClass, StructReader } from "../util/nstructjs";
 import { defaultRegistry, defaultsFor } from "./toolregistry";
@@ -158,7 +158,7 @@ export const UndoFlags: Record<string, number> = {
 };
 
 /** @deprecated inheritance is now forced (at least for inputs/outputs) */
-export class InheritFlag<Slots = Record<string, ToolProperty>> {
+export class InheritFlag<Slots = Record<string, ToolPropertyBase>> {
   slots: Slots;
 
   constructor(slots: Slots = {} as Slots) {
@@ -312,8 +312,8 @@ export interface ResolvedToolDef {
   hotkey?: unknown;
   undoflag?: number;
   flag?: number;
-  inputs: Record<string, ToolProperty>;
-  outputs: Record<string, ToolProperty>;
+  inputs: Record<string, ToolPropertyBase>;
+  outputs: Record<string, ToolPropertyBase>;
   [key: string]: unknown;
 }
 
@@ -345,8 +345,8 @@ export interface IToolOpConstructor {
 /*  Exported generic-type aliases                                     */
 /* ------------------------------------------------------------------ */
 
-export type PropertySlots = { [k: string]: ToolProperty<unknown> };
-export type SlotType<slot extends ToolProperty<unknown>> = ReturnType<slot["getValue"]>;
+export type PropertySlots = { [k: string]: ToolPropertyBase<unknown> };
+export type SlotType<slot extends ToolPropertyBase<unknown>> = ReturnType<slot["getValue"]>;
 
 export class ToolOp<
   InputSlots extends PropertySlots = {},
@@ -436,12 +436,12 @@ export class ToolOp<
     }
 
     const getSlots = (
-      slots: Record<string, ToolProperty> | InheritFlag | undefined,
+      slots: Record<string, ToolPropertyBase> | InheritFlag | undefined,
       key: string
-    ): Record<string, ToolProperty> => {
+    ): Record<string, ToolPropertyBase> => {
       if (slots === undefined) return {};
 
-      const result: Record<string, ToolProperty> = {};
+      const result: Record<string, ToolPropertyBase> = {};
       let p: IToolOpConstructor | undefined = this.constructor as unknown as IToolOpConstructor;
       let lastp: IToolOpConstructor | undefined = undefined;
 
@@ -455,8 +455,8 @@ export class ToolOp<
           const pdef = p.tooldef();
 
           if (pdef[key] !== undefined) {
-            let slots2: Record<string, ToolProperty> | InheritFlag = pdef[key] as
-              Record<string, ToolProperty> | InheritFlag;
+            let slots2: Record<string, ToolPropertyBase> | InheritFlag = pdef[key] as
+              Record<string, ToolPropertyBase> | InheritFlag;
 
             if (slots2 instanceof InheritFlag) {
               slots2 = slots2.slots;
@@ -612,7 +612,7 @@ export class ToolOp<
   }
 
   /** @deprecated inheritance is now forced */
-  static inherit<Slots = Record<string, ToolProperty>>(slots?: Slots): InheritFlag<Slots> {
+  static inherit<Slots = Record<string, ToolPropertyBase>>(slots?: Slots): InheritFlag<Slots> {
     return new InheritFlag<Slots>(slots);
   }
 
@@ -691,12 +691,12 @@ export class ToolOp<
     const def = this.tooldef() as ResolvedToolDef;
 
     const getSlots = (
-      slots: Record<string, ToolProperty> | InheritFlag | undefined,
+      slots: Record<string, ToolPropertyBase> | InheritFlag | undefined,
       key: string
-    ): Record<string, ToolProperty> => {
+    ): Record<string, ToolPropertyBase> => {
       if (slots === undefined) return {};
 
-      const result: Record<string, ToolProperty> = {};
+      const result: Record<string, ToolPropertyBase> = {};
       let p: IToolOpConstructor | undefined = this as unknown as IToolOpConstructor;
 
       while (p !== undefined && (p as unknown) !== Object && (p as unknown) !== ToolOp) {
@@ -704,8 +704,8 @@ export class ToolOp<
           const pdef = p.tooldef();
 
           if (pdef[key] !== undefined) {
-            let slots2: Record<string, ToolProperty> | InheritFlag = pdef[key] as
-              Record<string, ToolProperty> | InheritFlag;
+            let slots2: Record<string, ToolPropertyBase> | InheritFlag = pdef[key] as
+              Record<string, ToolPropertyBase> | InheritFlag;
             if (slots2 instanceof InheritFlag) {
               slots2 = slots2.slots;
             }
@@ -826,12 +826,12 @@ export class ToolOp<
     return this;
   }
 
-  hasDefault(toolprop: ToolProperty, key: string = toolprop.apiname ?? ""): boolean {
+  hasDefault(toolprop: ToolPropertyBase, key: string = toolprop.apiname ?? ""): boolean {
     const cls = this.constructor as unknown as IToolOpConstructor;
     return defaultsFor(cls).has(cls, key, toolprop);
   }
 
-  getDefault(toolprop: ToolProperty, key: string = toolprop.apiname ?? ""): unknown {
+  getDefault(toolprop: ToolPropertyBase, key: string = toolprop.apiname ?? ""): unknown {
     const cls = this.constructor as unknown as IToolOpConstructor;
     const defaults = defaultsFor(cls);
 
@@ -867,15 +867,15 @@ export class ToolOp<
       const prop = inputs[k];
 
       path += k + "=";
-      if (prop.type === PropTypes.STRING) path += "'";
+      if (prop.type === "string") path += "'";
 
-      if (prop.type === PropTypes.FLOAT) {
+      if (prop.type === "float") {
         path += (prop.getValue() as number).toFixed(3);
       } else {
         path += prop.getValue();
       }
 
-      if (prop.type === PropTypes.STRING) path += "'";
+      if (prop.type === "string") path += "'";
       path += " ";
     }
     path += ")";
@@ -1092,8 +1092,8 @@ export class ToolOp<
   loadSTRUCT(reader: StructReader<this>): void {
     reader(this);
 
-    const outs = this.outputs as unknown as { key: string; val: ToolProperty }[];
-    const ins = this.inputs as unknown as { key: string; val: ToolProperty }[];
+    const outs = this.outputs as unknown as { key: string; val: ToolPropertyBase }[];
+    const ins = this.inputs as unknown as { key: string; val: ToolPropertyBase }[];
 
     this.inputs = {} as InputSlots;
     this.outputs = {} as OutputSlots;
@@ -1142,9 +1142,9 @@ nstructjs.register(ToolOp as unknown as StructableClass);
 class PropKey {
   static STRUCT: string;
   key: string;
-  val: ToolProperty;
+  val: ToolPropertyBase;
 
-  constructor(key: string, val: ToolProperty) {
+  constructor(key: string, val: ToolPropertyBase) {
     this.key = key;
     this.val = val;
   }

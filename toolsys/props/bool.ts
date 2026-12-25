@@ -1,8 +1,7 @@
 import nstructjs from "../../util/struct";
-import { PropTypes } from "../toolprop_abstract";
-import { ToolProperty, type OptionsOf } from "./base";
+import { ToolPropertyBase, type OptionsOf } from "./base";
 
-export class BoolProperty extends ToolProperty<boolean, PropTypes["BOOL"]> {
+export class BoolProperty extends ToolPropertyBase<boolean, "bool"> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
@@ -11,9 +10,9 @@ toolprop.BoolProperty {
 }
 `
   );
-  static PROP_TYPE_ID = PropTypes.BOOL;
+  static readonly type = "bool";
 
-  constructor(value?: unknown, options?: OptionsOf<readonly [], PropTypes["BOOL"]>) {
+  constructor(value?: unknown, options?: OptionsOf<readonly []>) {
     super(options);
     this.data = !!value;
   }
@@ -32,5 +31,3 @@ toolprop.BoolProperty {
     super.setValue(val);
   }
 }
-
-ToolProperty.internalRegister(BoolProperty);

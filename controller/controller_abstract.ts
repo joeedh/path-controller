@@ -1,12 +1,13 @@
 import { print_stack } from "../util/util";
 
-import { PropTypes } from "../toolsys/toolprop_abstract";
 import {
-  ToolPropertyTypes,
   ToolDef,
   ToolOp,
-  ToolProperty,
+  ToolPropertyBase,
   ToolRefusedError,
+  Curve,
+  Elements,
+  Enum,
   Numeric,
   Vector,
 } from "../toolsys";
@@ -15,6 +16,7 @@ import { defaultRegistry } from "../toolsys/toolregistry";
 import { Parser, splitToolPath } from "../toolsys/toolpath_parser";
 import type { ParseToolPathResult } from "../toolsys/toolpath_parser";
 import type { ToolRegistry } from "../toolsys/toolregistry";
+import { isBitfield, itemsOf } from "./item_props";
 import { notifyPathChange } from "./pathwatch";
 import { fireEnclosingChange } from "./property_structs";
 import { reportRefusal } from "../toolsys/refusal";
@@ -24,7 +26,7 @@ import type { Screen } from "../../screen/FrameManager";
 
 /** The `Vector` of a property whose value has numbered components. A `DataList` has no categories. */
 const vectorOf = (prop: unknown) =>
-  prop instanceof ToolProperty && prop.has(Vector) ? prop.vector : undefined;
+  prop instanceof ToolPropertyBase && prop.has(Vector) ? prop.vector : undefined;
 const isVector = (prop: unknown) => vectorOf(prop) !== undefined;
 
 export type ToolOpAny = ToolOp<any, any, any, any> | ToolOp;
@@ -84,7 +86,7 @@ export interface ResolvePathResult {
   value: any;
   key: string;
   dstruct: DataStruct;
-  prop?: ToolPropertyTypes;
+  prop?: ToolPropertyBase;
   subkey?: string | number;
   mass_set?: string;
   /** The property the path walked into, when it continued past one (see `registerPropertyStruct`). */
@@ -94,7 +96,7 @@ export interface ResolvePathResult {
 /** The property a path continued past, such as the curve in `brush.falloff.active.deg`. */
 export interface EnclosingProperty {
   dpath: DataPath;
-  prop: ToolProperty;
+  prop: ToolPropertyBase;
   /** The object that holds the property. */
   owner: unknown;
   /** The property's value, which the rest of the path walked into. */
@@ -112,7 +114,7 @@ export function pathAccess(rdef: ResolvePathResult | undefined): {
   undo: boolean;
 } {
   // a list has no `access`
-  const { access }: Partial<ToolProperty> = rdef?.prop ?? {};
+  const { access }: Partial<ToolPropertyBase> = rdef?.prop ?? {};
   const outer = rdef?.enclosing?.prop.access;
   return {
     readOnly: Boolean(access?.readOnly || outer?.readOnly),
@@ -419,7 +421,7 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
    *   key      : [property key]
    *   subkey   : used by flag properties, represents a key within the property
    *   value    : [value of property]
-   *   prop     : [optional toolprop.ToolProperty representing the property definition]
+   *   prop     : [optional toolprop.ToolPropertyBase representing the property definition]
    *   struct   : [optional datastruct representing the type, if value is an object]
    *   mass_set : mass setter string, if controller implementation supports it
    * }
@@ -441,6 +443,9 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
       throw new DataPathError("Tried to set read only property");
     }
 
+    const items = itemsOf(prop);
+    const itemValue = (subkey: string | number) => items!.values[subkey] as number;
+
     if (prop !== undefined && hasCustomGetSet(res)) {
       using execCtx = prop.execWithContext();
       execCtx.dataref = res.obj;
@@ -453,24 +458,22 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
           val2 = (val2 as { copy(): unknown }).copy();
         }
 
-        if (prop.type === PropTypes.FLAG) {
+        if (items && isBitfield(prop)) {
           if (val) {
-            val2 = (val2 as number) | prop.enum.values[res.subkey];
+            val2 = (val2 as number) | itemValue(res.subkey);
           } else {
-            val2 = (val2 as number) & ~prop.enum.values[res.subkey];
+            val2 = (val2 as number) & ~itemValue(res.subkey);
           }
 
           val = val2;
-        } else if (prop.type === PropTypes.ENUM) {
-          val = prop.enum.values[res.subkey!] as T;
+        } else if (items) {
+          val = items.values[res.subkey] as T;
         } else {
           val2[res.subkey] = val;
           val = val2;
         }
       }
 
-      // @ts-expect-error TS is resolving the type union'd
-      // ToolPropertyTypes.setValue's argument to `never`
       prop.setValue(val);
       fireEnclosingChange(ctx, res);
       notifyPathChange(path);
@@ -478,13 +481,14 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
     }
 
     if (prop !== undefined) {
-      if (prop.type === PropTypes.CURVE && !val) {
+      // a list has no categories
+      const known = prop instanceof ToolPropertyBase ? prop : undefined;
+      if (known?.has(Curve) && !val) {
         throw new DataPathError("can't set curve data to nothing");
       }
 
-      const number = prop as ToolProperty;
-      if (typeof val === "number" && number instanceof ToolProperty && number.has(Numeric)) {
-        const [min, max] = number.numeric.range;
+      if (typeof val === "number" && known?.has(Numeric)) {
+        const [min, max] = known.numeric.range;
         const single = !isVector(prop) || res.subkey !== undefined;
 
         if (single && !(min === 0 && max === 0)) {
@@ -495,15 +499,15 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
 
     const old = res.obj[res.key];
 
-    if (res.subkey !== undefined && res.prop?.type === PropTypes.ENUM) {
-      const ival = res.prop.enum.values[res.subkey];
+    if (res.subkey !== undefined && items && !isBitfield(prop)) {
+      const ival = items.values[res.subkey];
 
       if (val) {
         res.obj[res.key] = ival;
       }
-    } else if (res.prop?.type === PropTypes.FLAG) {
+    } else if (items && isBitfield(prop)) {
       if (res.subkey !== undefined) {
-        const ival = res.prop.enum.values[res.subkey];
+        const ival = itemValue(res.subkey);
 
         if (val) {
           res.obj[res.key] = (res.obj[res.key] as number) | ival;
@@ -552,11 +556,10 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
       throw new DataPathError("invalid path " + path);
     }
 
-    if (!rdef.prop || !(rdef.prop instanceof ToolProperty)) {
+    const { prop } = rdef;
+    if (!(prop instanceof ToolPropertyBase)) {
       return "";
     }
-
-    const prop = rdef.prop as ToolPropertyTypes;
 
     if (rdef.subkey !== undefined) {
       let subkey: string | number = rdef.subkey;
@@ -567,16 +570,16 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
         if (description !== undefined) {
           return description;
         }
-      } else if (prop.type === PropTypes.ENUM || prop.type === PropTypes.FLAG) {
+      } else if (prop.has(Enum)) {
         if (!(subkey in prop.enum.values) && subkey in prop.enum.keys) {
           subkey = prop.enum.keys[subkey];
         }
         if (subkey in prop.enum.descriptions) {
           return prop.enum.descriptions[subkey];
         }
-      } else if (prop.type === PropTypes.PROPLIST) {
+      } else if (prop.has(Elements)) {
         const val = rdef.value;
-        if (typeof val === "object" && val instanceof ToolProperty) {
+        if (typeof val === "object" && val instanceof ToolPropertyBase) {
           return val.description ?? "";
         }
       }
@@ -646,16 +649,14 @@ export class ModelInterface<CTX extends ContextLike = ContextLike> {
         val = prop.getValue();
       }
 
-      if (prop.type === PropTypes.ENUM || prop.type === PropTypes.FLAG) {
-        if (typeof val === "string" && val in prop.enum.values) {
-          val = prop.enum.values[val];
-        }
+      const items = itemsOf(prop);
+      if (items && typeof val === "string" && val in items.values) {
+        val = items.values[val];
       }
 
-      if (ret.subkey && prop.type === PropTypes.ENUM) {
-        val = val === prop.enum.values[ret.subkey];
-      } else if (ret.subkey && prop.type === PropTypes.FLAG) {
-        val = (val as number) & prop.enum.values[ret.subkey];
+      if (items && ret.subkey) {
+        const item = items.values[ret.subkey];
+        val = isBitfield(prop) ? (val as number) & (item as number) : val === item;
       }
 
       return val as T;

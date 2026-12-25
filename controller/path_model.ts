@@ -2,9 +2,7 @@
  * Models outside the DataAPI's structs, mounted under a path prefix with `DataAPI.mountModel`.
  * The DataAPI asks `ModelMounts` first in `resolvePath`, `getValue` and `setValue`.
  */
-import { PropTypes } from "../toolsys/toolprop_abstract";
-import { ToolProperty } from "../toolsys/toolprop";
-import type { ToolPropertyTypes } from "../toolsys";
+import { Bitfield, Enum, ToolPropertyBase } from "../toolsys/toolprop";
 import { DataPath, DataPathError } from "./controller_base";
 import { notifyPathChange } from "./pathwatch";
 import type { DataStruct } from "./controller";
@@ -13,7 +11,7 @@ import type { ContextLike, ResolvePathResult } from "./controller_abstract";
 /** Describes one of a model's paths. */
 export interface ModelPathInfo {
   /** May be kept and returned again, but widgets may call `setValue` on it. */
-  prop: ToolProperty;
+  prop: ToolPropertyBase;
   /** The path's last selector: a component as a number, an enum's or flag's key as a string. */
   subkey?: string | number;
 }
@@ -137,7 +135,7 @@ export class ModelMounts<CTX extends ContextLike> {
     const { prop, subkey } = info;
     const name = lastName(path);
     if (!prop.uiname?.trim()) {
-      prop.uiname = ToolProperty.makeUIName(name);
+      prop.uiname = ToolPropertyBase.makeUIName(name);
     }
 
     return {
@@ -146,7 +144,7 @@ export class ModelMounts<CTX extends ContextLike> {
       obj   : undefined,
       key   : name,
       dstruct,
-      prop: prop as ToolPropertyTypes,
+      prop,
       subkey,
       // most callers want only the property, and a read can cost more than the description
       get value() {
@@ -182,7 +180,8 @@ export class ModelMounts<CTX extends ContextLike> {
         throw new DataPathError("Tried to set read only property");
       }
       // a key takes a truth value, and false says only that a button went off, as on a struct path
-      if (info.prop.type === PropTypes.ENUM && info.subkey !== undefined && !value) {
+      const oneOf = info.prop.has(Enum) && !info.prop.has(Bitfield);
+      if (oneOf && info.subkey !== undefined && !value) {
         return false;
       }
       model.setValue(ctx, path, value, run);

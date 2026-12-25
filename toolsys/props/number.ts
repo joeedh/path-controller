@@ -1,7 +1,6 @@
-import { PropTypes } from "../toolprop_abstract";
 import nstructjs from "../../util/struct";
 import type { JSONAny } from "../../controller";
-import { ToolProperty, type OptionsOf } from "./base";
+import { ToolPropertyBase, type OptionsOf } from "./base";
 import { Access } from "./access";
 import type { CategoryClass } from "./category";
 import { Integer, Numeric, UnitSpec } from "./numeric";
@@ -9,13 +8,13 @@ import { addNumberJSON, loadNumberJSON } from "./saved_fields";
 
 /** What `IntProperty` and `FloatProperty` do alike with their value. */
 abstract class SingleNumber<
-  TYPE extends number,
+  TYPE extends string,
   C extends readonly CategoryClass[],
-> extends ToolProperty<number, TYPE, C> {
+> extends ToolPropertyBase<number, TYPE, C> {
   declare numeric: Numeric;
   declare units: UnitSpec;
 
-  constructor(value?: number | null, options?: OptionsOf<C, TYPE>) {
+  constructor(value?: number | null, options?: OptionsOf<C>) {
     super(options);
 
     this.data = 0;
@@ -71,7 +70,7 @@ abstract class SingleNumber<
 
 const INT_CATEGORIES = [Access, Numeric, Integer, UnitSpec] as const;
 
-export class IntProperty extends SingleNumber<PropTypes["INT"], typeof INT_CATEGORIES> {
+export class IntProperty extends SingleNumber<"int", typeof INT_CATEGORIES> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
@@ -84,7 +83,7 @@ toolprop.IntProperty {
   data             : int;
 }`
   );
-  static PROP_TYPE_ID = PropTypes.INT;
+  static readonly type = "int";
   static categories = INT_CATEGORIES;
   static categoryDefaults = { units: { base: "none", display: "none" } };
 
@@ -98,11 +97,9 @@ toolprop.IntProperty {
   }
 }
 
-ToolProperty.internalRegister(IntProperty);
-
 const FLOAT_CATEGORIES = [Access, Numeric, UnitSpec] as const;
 
-export class FloatProperty extends SingleNumber<PropTypes["FLOAT"], typeof FLOAT_CATEGORIES> {
+export class FloatProperty extends SingleNumber<"float", typeof FLOAT_CATEGORIES> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
@@ -117,8 +114,6 @@ FloatProperty {
   decimalPlacesSet : bool | this.numeric.explicit.has("decimalPlaces");
 }`
   );
-  static PROP_TYPE_ID = PropTypes.FLOAT;
+  static readonly type = "float";
   static categories = FLOAT_CATEGORIES;
 }
-
-ToolProperty.internalRegister(FloatProperty);

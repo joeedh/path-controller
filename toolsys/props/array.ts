@@ -1,14 +1,13 @@
 import nstructjs from "../../util/struct";
-import { PropTypes } from "../toolprop_abstract";
-import { ToolProperty, type OptionsOf } from "./base";
+import { ToolPropertyBase, type OptionsOf } from "./base";
 import { Access } from "./access";
 import { Buffer } from "./elements";
 
 const BUFFER_CATEGORIES = [Access, Buffer] as const;
 
-export class FloatArrayProperty extends ToolProperty<
+export class FloatArrayProperty extends ToolPropertyBase<
   number[],
-  PropTypes["FLOAT_ARRAY"],
+  "floatArray",
   typeof BUFFER_CATEGORIES
 > {
   static STRUCT = nstructjs.inlineRegister(
@@ -18,16 +17,13 @@ toolprop.FloatArrayProperty {
   value : array(float);
 }`
   );
-  static PROP_TYPE_ID = PropTypes.FLOAT_ARRAY;
+  static readonly type = "floatArray";
   static categories = BUFFER_CATEGORIES;
 
   declare buffer: Buffer;
   value: number[];
 
-  constructor(
-    value?: Iterable<number | boolean>,
-    options?: OptionsOf<typeof BUFFER_CATEGORIES, PropTypes["FLOAT_ARRAY"]>
-  ) {
+  constructor(value?: Iterable<number | boolean>, options?: OptionsOf<typeof BUFFER_CATEGORIES>) {
     super(options);
 
     this.value = [];
@@ -97,9 +93,9 @@ toolprop.FloatArrayProperty {
   }
 }
 
-export class ArrayBufferProperty extends ToolProperty<
+export class ArrayBufferProperty extends ToolPropertyBase<
   ArrayBuffer,
-  PropTypes["ARRAY_BUFFER"],
+  "arrayBuffer",
   typeof BUFFER_CATEGORIES
 > {
   static STRUCT = nstructjs.inlineRegister(
@@ -111,15 +107,12 @@ export class ArrayBufferProperty extends ToolProperty<
   `
   );
 
-  static PROP_TYPE_ID = PropTypes.ARRAY_BUFFER;
+  static readonly type = "arrayBuffer";
   static categories = BUFFER_CATEGORIES;
 
   declare buffer: Buffer;
 
-  constructor(
-    value?: ArrayBuffer,
-    options?: OptionsOf<typeof BUFFER_CATEGORIES, PropTypes["ARRAY_BUFFER"]>
-  ) {
+  constructor(value?: ArrayBuffer, options?: OptionsOf<typeof BUFFER_CATEGORIES>) {
     super(options);
     this.data = value ?? new ArrayBuffer(0);
   }

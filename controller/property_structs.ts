@@ -4,19 +4,19 @@ import type { ResolvePathResult } from "./controller_abstract";
 /** Builds, on the api passed in, the struct a path continues into past a property of one type. */
 export type PropertyStructBuilder = (api: DataAPI) => DataStruct;
 
-const builders = new Map<number, PropertyStructBuilder>();
-const built = new WeakMap<DataAPI, Map<number, DataStruct>>();
+const builders = new Map<string, PropertyStructBuilder>();
+const built = new WeakMap<DataAPI, Map<string, DataStruct>>();
 
 /**
- * Lets a path continue past a property of `propType` with a dot, into the struct `build` maps
+ * Lets a path continue past a property whose `type` is `propType` with a dot, into the struct `build` maps
  * for the property's value. Each api calls `build` once, the first time it resolves such a path.
  */
-export function registerPropertyStruct(propType: number, build: PropertyStructBuilder): void {
+export function registerPropertyStruct(propType: string, build: PropertyStructBuilder): void {
   builders.set(propType, build);
 }
 
 /** The struct `api` continues into past a property of `propType`, built the first time. */
-export function propertyStructOf(api: DataAPI, propType: number): DataStruct | undefined {
+export function propertyStructOf(api: DataAPI, propType: string): DataStruct | undefined {
   let structs = built.get(api);
   const known = structs?.get(propType);
   if (known !== undefined) {

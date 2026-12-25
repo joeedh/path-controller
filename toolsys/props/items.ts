@@ -1,4 +1,5 @@
-import { ToolProperty, type UtilStringSet } from "./base";
+import * as util from "../../util/util";
+import { ToolPropertyBase, type UtilStringSet } from "./base";
 import { Category, FieldSet, type FieldsOf } from "./category";
 
 /**
@@ -95,7 +96,7 @@ export class Enum<VALUE extends string | number = string | number> extends Categ
     this.uiNames = {};
     this.descriptions = {};
     for (const key in items) {
-      const name = ToolProperty.makeUIName(key);
+      const name = ToolPropertyBase.makeUIName(key);
       this.keys[items[key]] = key;
       this.uiNames[key] = Object.hasOwn(uiNames, key) ? uiNames[key] : name;
       this.descriptions[key] = Object.hasOwn(descriptions, key) ? descriptions[key] : name;
@@ -116,6 +117,15 @@ export class Enum<VALUE extends string | number = string | number> extends Categ
   /** Whether the app gave `key` a description, rather than leaving the name made from the key. */
   hasDescription(key: string): boolean {
     return this.given.has(key);
+  }
+
+  /** A number that changes when a key or a value does. */
+  calcHash(digest = new util.HashDigest()): number {
+    for (const value in this.keys) {
+      digest.add(value);
+      digest.add(this.keys[value]);
+    }
+    return digest.get();
   }
 
   /** Names, descriptions and icons are added to those there are, and `enum` is given to `define`. */
@@ -183,7 +193,7 @@ export class StringSet extends Category<UtilStringSet> {
     this.values = Object.fromEntries(strings.map((s) => [s, s]));
     for (const s of strings) {
       if (!Object.hasOwn(this.uiNames, s)) {
-        this.uiNames[s] = ToolProperty.makeUIName(s);
+        this.uiNames[s] = ToolPropertyBase.makeUIName(s);
       }
     }
     return this;

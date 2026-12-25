@@ -1,8 +1,7 @@
 import type { JSONAny } from "../../controller";
 import nstructjs from "../../util/struct";
 import type { StructReader } from "../../util/nstructjs";
-import { PropTypes } from "../toolprop_abstract";
-import { ToolProperty, type OptionsOf } from "./base";
+import { ToolPropertyBase, type OptionsOf } from "./base";
 import { Access } from "./access";
 import { FLAG_BITS } from "./flag_bits";
 import { takeField } from "./saved_fields";
@@ -18,7 +17,7 @@ const TEXT_SCRIPT = `
 `;
 
 /** What `StringProperty` and `ReportProperty` do alike with their value. */
-abstract class TextProperty<TYPE extends number> extends ToolProperty<
+abstract class TextProperty<TYPE extends string> extends ToolPropertyBase<
   string,
   TYPE,
   typeof TEXT_CATEGORIES
@@ -27,7 +26,7 @@ abstract class TextProperty<TYPE extends number> extends ToolProperty<
 
   declare text: Text;
 
-  constructor(value?: string, options?: OptionsOf<typeof TEXT_CATEGORIES, TYPE>) {
+  constructor(value?: string, options?: OptionsOf<typeof TEXT_CATEGORIES>) {
     super(options);
     this.setValue(value ?? "");
   }
@@ -112,15 +111,13 @@ abstract class TextProperty<TYPE extends number> extends ToolProperty<
   }
 }
 
-export class StringProperty extends TextProperty<PropTypes["STRING"]> {
-  static PROP_TYPE_ID = PropTypes.STRING;
+export class StringProperty extends TextProperty<"string"> {
+  static readonly type = "string";
   static STRUCT = nstructjs.inlineRegister(this, `StringProperty { ${TEXT_SCRIPT} }`);
 }
-ToolProperty.internalRegister(StringProperty);
 
 /** A string that the app shows and the user cannot edit. */
-export class ReportProperty extends TextProperty<PropTypes["REPORT"]> {
-  static PROP_TYPE_ID = PropTypes.REPORT;
+export class ReportProperty extends TextProperty<"report"> {
+  static readonly type = "report";
   static STRUCT = nstructjs.inlineRegister(this, `ReportProperty { ${TEXT_SCRIPT} }`);
 }
-ToolProperty.internalRegister(ReportProperty);

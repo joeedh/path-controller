@@ -1,5 +1,5 @@
 import { Curve1D } from "./curve1d";
-import { Access, Curve, ToolProperty, PropTypes, type OptionsOf } from "../toolsys/toolprop";
+import { Access, Curve, ToolPropertyBase, type OptionsOf } from "../toolsys/toolprop";
 import * as nstructjs from "../util/nstructjs";
 
 import "./curve1d_all";
@@ -8,12 +8,8 @@ import "./curve1d_api";
 
 const CURVE_CATEGORIES = [Access, Curve] as const;
 
-export class Curve1DProperty extends ToolProperty<
-  Curve1D,
-  PropTypes["CURVE"],
-  typeof CURVE_CATEGORIES
-> {
-  static PROP_TYPE_ID = PropTypes.CURVE;
+export class Curve1DProperty extends ToolPropertyBase<Curve1D, "curve", typeof CURVE_CATEGORIES> {
+  static readonly type = "curve";
   static categories = CURVE_CATEGORIES;
   static STRUCT = nstructjs.inlineRegister(
     this,
@@ -26,7 +22,7 @@ export class Curve1DProperty extends ToolProperty<
 
   declare curve: Curve;
 
-  constructor(value?: Curve1D, options?: OptionsOf<typeof CURVE_CATEGORIES, PropTypes["CURVE"]>) {
+  constructor(value?: Curve1D, options?: OptionsOf<typeof CURVE_CATEGORIES>) {
     super(options);
 
     this.data = new Curve1D();
@@ -75,4 +71,3 @@ export class Curve1DProperty extends ToolProperty<
     b.setValue(this.data);
   }
 }
-ToolProperty.internalRegister(Curve1DProperty);

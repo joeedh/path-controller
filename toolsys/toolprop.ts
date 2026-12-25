@@ -1,4 +1,3 @@
-export { PropTypes } from "./toolprop_abstract";
 export { isNumber } from "../../core/units";
 
 export type {
@@ -11,13 +10,7 @@ export type {
   OptionsOf,
   PropertyOptions,
 } from "./props/base";
-export {
-  setPropTypes,
-  customPropertyTypes,
-  PropClasses,
-  MakeUINameWordMap,
-  ToolProperty,
-} from "./props/base";
+export { MakeUINameWordMap, ToolPropertyBase } from "./props/base";
 
 export { Category } from "./props/category";
 export type { CategoryClass, FieldsOf } from "./props/category";
@@ -27,7 +20,8 @@ export { Text } from "./props/text";
 export { Enum, Bitfield, StringSet, stripEnumReverseMapping } from "./props/items";
 export type { EnumDefinition, StringSetDefinition } from "./props/items";
 export { Elements, Buffer, Curve } from "./props/elements";
-export type { ToolPropertyTypes } from "./props/builtin";
+export { isBuiltin } from "./props/builtin";
+export type { ToolProperty } from "./props/builtin";
 
 export { FloatArrayProperty, ArrayBufferProperty } from "./props/array";
 export { StringProperty, ReportProperty } from "./props/string";

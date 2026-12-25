@@ -3,6 +3,7 @@ import { FLAG_BITS } from "./flag_bits";
 import type { Enum } from "./items";
 import type { Integer, Numeric, UnitSpec } from "./numeric";
 import type { Text } from "./text";
+import { savedTypeId } from "./type_ids";
 
 // A file holds a property's fields side by side, as it did when they were fields of the property
 // class. This module moves them between that form and the categories.
@@ -23,6 +24,7 @@ const owner = (prop: object) => prop as Owner;
  * a property without the category that has the field.
  */
 const WITHOUT_CATEGORY = {
+  type          : 0,
   subtype       : 0,
   baseUnit      : "undefined",
   displayUnit   : "undefined",
@@ -46,6 +48,9 @@ export function savedField(prop: object, name: SavedField): unknown {
   let value: unknown;
 
   switch (name) {
+    case "type":
+      value = savedTypeId((prop as { type: string }).type);
+      break;
     case "subtype":
       value = units?.dimension === "color" ? COLOR_SUBTYPE : 0;
       break;

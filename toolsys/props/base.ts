@@ -1,5 +1,4 @@
 import * as util from "../../util/util";
-import { PropTypes } from "../toolprop_abstract";
 import { Access, ACCESS_MASK, packAccess, unpackAccess } from "./access";
 import type { Category, CategoryClass, CategoryOptions, ValueOf, WithMember } from "./category";
 import { FLAG_BITS } from "./flag_bits";
@@ -30,26 +29,9 @@ export type IconMap = Record<string, number>;
 export type DescriptionMap = Record<string, string>;
 export type UINameMap = Record<string, string>;
 
-export type CallbackFn = (this: ToolProperty<unknown>, arg1?: unknown, arg2?: unknown) => void;
+export type CallbackFn = (this: ToolPropertyBase<unknown>, arg1?: unknown, arg2?: unknown) => void;
 
 export type UtilStringSet = util.set<any>;
-
-//set PropTypes to custom type integers
-export function setPropTypes(types: Record<string, number>): void {
-  for (const k in types) {
-    (PropTypes as any)[k] = types[k];
-  }
-}
-
-export interface ToolPropertyConstructor {
-  PROP_TYPE_ID?: number;
-}
-
-export const customPropertyTypes: ToolPropertyConstructor[] = [];
-export const PropClasses: Record<number, ToolPropertyConstructor> = {};
-
-// ARRAY_BUFFER is 1 << 17
-let customPropTypeBase: number = 18;
 
 export const MakeUINameWordMap: Record<string, string> = {
   sel  : "select",
@@ -147,9 +129,7 @@ export var execScopeUsingStack = new ExecScopeUsingStack(512);
 const members = (prop: object) => prop as Record<string, Category | undefined>;
 
 /** What any property's constructor can be given, besides the fields of its categories. */
-export interface PropertyOptions<TYPE extends number = number> {
-  /** Defaults to the class's `PROP_TYPE_ID`. */
-  type?: TYPE;
+export interface PropertyOptions {
   apiname?: string;
   uiname?: string;
   description?: string;
@@ -161,24 +141,26 @@ export interface PropertyOptions<TYPE extends number = number> {
 }
 
 /** The options object of a property class whose `static categories` has the type `C`. */
-export type OptionsOf<
-  C extends readonly CategoryClass[],
-  TYPE extends number = number,
-> = PropertyOptions<TYPE> & CategoryOptions<typeof Access | C[number]>;
+export type OptionsOf<C extends readonly CategoryClass[]> = PropertyOptions &
+  CategoryOptions<typeof Access | C[number]>;
 
 /**
  * The base of every property. `T` is the type of the value, and `C` the type of the class's
  * `static categories`.
  */
-export class ToolProperty<
+export class ToolPropertyBase<
   T = unknown,
-  TYPE extends number = number,
+  TYPE extends string = string,
   C extends readonly CategoryClass[] = readonly CategoryClass[],
 > implements DataAPIExecScope {
   // `declare`, because a plain field would hide the accessors that a subclass defines
   declare data: T;
   declare ctx?: unknown;
-  declare type: TYPE;
+  /** The tag of the class. Tests of it narrow a `ToolProperty`; `has` works for any property. */
+  declare readonly type: TYPE;
+
+  /** The tag of the class, which an app starts with its own name, as in `"myapp.thing"`. */
+  static readonly type: string = "";
 
   /**
    * What this kind of property is. A property owns an instance of each. A subclass that gives
@@ -194,7 +176,7 @@ export class ToolProperty<
     `
 ToolProperty {
   apiname        : string | ""+this.apiname;
-  type           : int;
+  type           : int | this._savedField("type");
   flag           : int;
   subtype       ?: int | this._savedField("subtype");
   icon           : int;
@@ -214,8 +196,6 @@ ToolProperty {
   schemaVersion  : int;        
 }`
   );
-
-  static PROP_TYPE_ID: number;
 
   wasSet: boolean;
   apiname: string | undefined;
@@ -238,13 +218,13 @@ ToolProperty {
   dataref?: unknown;
   datapath?: string;
 
-  constructor(options?: OptionsOf<C, TYPE>) {
+  constructor(options?: OptionsOf<C>) {
     // the options of the base class, which are there whatever `C` is
-    const given: PropertyOptions<TYPE> = options ?? {};
-    const cls = this.constructor as typeof ToolProperty;
+    const given: PropertyOptions = options ?? {};
+    const cls = this.constructor as typeof ToolPropertyBase;
 
     this.data = undefined as T;
-    this.type = given.type ?? (cls.PROP_TYPE_ID as TYPE);
+    this.type = cls.type as TYPE;
 
     if (!cls.categories.includes(Access)) {
       throw new Error(`${cls.name}.categories must include Access`);
@@ -299,8 +279,8 @@ ToolProperty {
    * Whether this kind of property has a category. A test with it narrows the property to one with
    * that category's member, and with a value of the category's type.
    */
-  has<K extends C[number]>(category: K): this is ToolProperty<ValueOf<K>> & WithMember<K> {
-    return (this.constructor as typeof ToolProperty).categories.includes(category);
+  has<K extends C[number]>(category: K): this is ToolPropertyBase<ValueOf<K>> & WithMember<K> {
+    return (this.constructor as typeof ToolPropertyBase).categories.includes(category);
   }
 
   /**
@@ -313,19 +293,12 @@ ToolProperty {
   }
 
   getUIName() {
-    return this.uiname ?? ToolProperty.makeUIName(this.apiname ?? "error");
+    return this.uiname ?? ToolPropertyBase.makeUIName(this.apiname ?? "error");
   }
 
   /** Get a data api execution context stack ( for use with the using keyword) */
   execWithContext() {
     return execScopeUsingStack.withScope(this);
-  }
-  static internalRegister(cls: any): void {
-    PropClasses[new cls().type] = cls;
-  }
-
-  static getClass(type: number) {
-    return PropClasses[type];
   }
 
   static makeUIName(name: string): string {
@@ -378,18 +351,6 @@ ToolProperty {
       .join(" ")
       .trim();
     return result;
-  }
-
-  static register(cls: any): number {
-    cls.PROP_TYPE_ID = 1 << customPropTypeBase;
-    (PropTypes as any)[cls.name] = cls.PROP_TYPE_ID;
-
-    customPropTypeBase++;
-    customPropertyTypes.push(cls);
-
-    PropClasses[new cls().type] = cls;
-
-    return cls.PROP_TYPE_ID;
   }
 
   static calcRelativeStep(step: number, value: number, logBase: number = 1.5): number {
@@ -535,7 +496,7 @@ ToolProperty {
   toJSON(): JSONAny {
     const numeric = members(this).numeric as Numeric | undefined;
     return {
-      type       : this.type,
+      type       : savedField(this, "type"),
       subtype    : savedField(this, "subtype") || undefined,
       apiname    : this.apiname,
       uiname     : this.uiname,
@@ -550,7 +511,6 @@ ToolProperty {
   }
 
   loadJSON(obj: Record<string, unknown>): this {
-    this.type = obj.type as TYPE;
     loadSubtype(this, obj.subtype);
     this.apiname = obj.apiname as string | undefined;
     this.uiname = obj.uiname as string | undefined;
@@ -569,7 +529,7 @@ ToolProperty {
   /** Marks the property set and fires `change`. Every subclass stores the value before
    * chaining here, so the argument a listener receives is read back through `getValue`. */
   setValue(val?: T): void {
-    if (this.constructor === ToolProperty) {
+    if (this.constructor === ToolPropertyBase) {
       throw new Error("implement me!");
     }
 
@@ -577,7 +537,7 @@ ToolProperty {
     this._fire("change", this.getValue());
   }
 
-  copyTo(b: ToolProperty<T, TYPE>): void {
+  copyTo(b: ToolPropertyBase<T, TYPE>): void {
     b.apiname = this.apiname;
 
     b.uiname = this.uiname;
@@ -586,7 +546,7 @@ ToolProperty {
     b.icon2 = this.icon2;
 
     b._otherFlags = this._otherFlags;
-    for (const { key } of (this.constructor as typeof ToolProperty).categories) {
+    for (const { key } of (this.constructor as typeof ToolPropertyBase).categories) {
       const target = members(b)[key];
       if (target) {
         members(this)[key]!.copyTo(target);
@@ -598,7 +558,7 @@ ToolProperty {
     }
   }
 
-  copy(): ToolProperty<T, TYPE> {
+  copy(): ToolPropertyBase<T, TYPE> {
     //default copy method
     const ret = new (this.constructor as any)();
 
@@ -616,7 +576,7 @@ ToolProperty {
 
   getStep(value: number = 1.0): number {
     const { step = 0, stepIsRelative } = this.fieldsOf<Numeric>("numeric");
-    return stepIsRelative ? ToolProperty.calcRelativeStep(step, value) : step;
+    return stepIsRelative ? ToolPropertyBase.calcRelativeStep(step, value) : step;
   }
 
   setRelativeStep(step: number): this {
@@ -736,6 +696,8 @@ ToolProperty {
     this.schemaVersion = 0;
     reader(this);
 
+    // the file has a number for the type, and the class says what the type is
+    (this as { type: string }).type = (this.constructor as typeof ToolPropertyBase).type;
     takeSavedFields(this);
 
     // An unset name is written through ""+, so it arrives as the string "undefined". A widget

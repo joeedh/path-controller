@@ -1,9 +1,8 @@
 import { Vector2, Vector3, Vector4, Quat } from "../../util/vectormath";
-import { PropTypes } from "../toolprop_abstract";
 import nstructjs from "../../util/struct";
 import type { StructReader } from "../../util/nstructjs";
 import type { JSONAny, Vector2Like, Vector3Like, Vector4Like } from "../../controller";
-import { ToolProperty, type OptionsOf } from "./base";
+import { ToolPropertyBase, type OptionsOf } from "./base";
 import { Access } from "./access";
 import type { CategoryClass } from "./category";
 import { EnumKeyPair } from "./enum";
@@ -13,9 +12,9 @@ import { addNumberJSON, loadNumberJSON, takeField } from "./saved_fields";
 /** What the vector and quaternion properties do alike with their value. */
 abstract class VectorValue<
   T extends Vector2 | Vector3 | Vector4 | Quat,
-  TYPE extends number,
+  TYPE extends string,
   C extends readonly CategoryClass[],
-> extends ToolProperty<T, TYPE, C> {
+> extends ToolPropertyBase<T, TYPE, C> {
   declare numeric: Numeric;
   declare vector: Vector;
 
@@ -46,7 +45,7 @@ abstract class VectorValue<
 }
 
 const VECTOR_CATEGORIES = [Access, Numeric, Vector, UnitSpec] as const;
-type VectorOptions<TYPE extends number> = OptionsOf<typeof VECTOR_CATEGORIES, TYPE>;
+type VectorOptions = OptionsOf<typeof VECTOR_CATEGORIES>;
 
 /** What the scripts of the classes below share. `iconmap` has never held the icons. */
 const NUMBER_SCRIPT = `
@@ -65,7 +64,7 @@ const NUMBER_SCRIPT = `
 /** A vector that is not a rotation. */
 abstract class NumberVector<
   T extends Vector2 | Vector3 | Vector4,
-  TYPE extends number,
+  TYPE extends string,
 > extends VectorValue<T, TYPE, typeof VECTOR_CATEGORIES> {
   static categories = VECTOR_CATEGORIES;
 
@@ -107,7 +106,7 @@ abstract class NumberVector<
   }
 }
 
-export class Vec2Property extends NumberVector<Vector2, PropTypes["VEC2"]> {
+export class Vec2Property extends NumberVector<Vector2, "vec2"> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
@@ -116,18 +115,16 @@ toolprop.Vec2Property {
   data : vec2;
 }`
   );
-  static PROP_TYPE_ID = PropTypes.VEC2;
+  static readonly type = "vec2";
   static categoryDefaults = { vector: { arity: 2 } };
 
-  constructor(value?: Vector2Like | number[], options?: VectorOptions<PropTypes["VEC2"]>) {
+  constructor(value?: Vector2Like | number[], options?: VectorOptions) {
     super(options);
     this.data = new Vector2(value as number[] | undefined);
   }
 }
 
-ToolProperty.internalRegister(Vec2Property);
-
-export class Vec3Property extends NumberVector<Vector3, PropTypes["VEC3"]> {
+export class Vec3Property extends NumberVector<Vector3, "vec3"> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
@@ -136,10 +133,10 @@ toolprop.Vec3Property {
   data : vec3;
 }`
   );
-  static PROP_TYPE_ID = PropTypes.VEC3;
+  static readonly type = "vec3";
   static categoryDefaults = { vector: { arity: 3 } };
 
-  constructor(value?: Vector3Like | number[], options?: VectorOptions<PropTypes["VEC3"]>) {
+  constructor(value?: Vector3Like | number[], options?: VectorOptions) {
     super(options);
     this.data = new Vector3(value as number[] | undefined);
   }
@@ -149,9 +146,7 @@ toolprop.Vec3Property {
   }
 }
 
-ToolProperty.internalRegister(Vec3Property);
-
-export class Vec4Property extends NumberVector<Vector4, PropTypes["VEC4"]> {
+export class Vec4Property extends NumberVector<Vector4, "vec4"> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
@@ -160,10 +155,10 @@ toolprop.Vec4Property {
   data : vec4;
 }`
   );
-  static PROP_TYPE_ID = PropTypes.VEC4;
+  static readonly type = "vec4";
   static categoryDefaults = { vector: { arity: 4 } };
 
-  constructor(value?: Vector4Like | number[], options?: VectorOptions<PropTypes["VEC4"]>) {
+  constructor(value?: Vector4Like | number[], options?: VectorOptions) {
     super(options);
     this.data = new Vector4(value as number[] | undefined);
   }
@@ -179,11 +174,9 @@ toolprop.Vec4Property {
   }
 }
 
-ToolProperty.internalRegister(Vec4Property);
-
 const QUAT_CATEGORIES = [Access, Numeric, Vector, Quaternion] as const;
 
-export class QuatProperty extends VectorValue<Quat, PropTypes["QUAT"], typeof QUAT_CATEGORIES> {
+export class QuatProperty extends VectorValue<Quat, "quat", typeof QUAT_CATEGORIES> {
   static STRUCT = nstructjs.inlineRegister(
     this,
     `
@@ -192,16 +185,13 @@ toolprop.QuatProperty {
 }
 `
   );
-  static PROP_TYPE_ID = PropTypes.QUAT;
+  static readonly type = "quat";
   static categories = QUAT_CATEGORIES;
   static categoryDefaults = { numeric: { step: 0.05 }, vector: { arity: 4 } };
 
   declare quaternion: Quaternion;
 
-  constructor(
-    value?: Vector4Like | Quat | number[],
-    options?: OptionsOf<typeof QUAT_CATEGORIES, PropTypes["QUAT"]>
-  ) {
+  constructor(value?: Vector4Like | Quat | number[], options?: OptionsOf<typeof QUAT_CATEGORIES>) {
     super(options);
     this.data = new Quat(value as number[] | undefined);
   }
@@ -216,5 +206,3 @@ toolprop.QuatProperty {
     return json;
   }
 }
-
-ToolProperty.internalRegister(QuatProperty);

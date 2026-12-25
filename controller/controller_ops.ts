@@ -1,13 +1,16 @@
 import { ToolOp, ToolFlags } from "../toolsys/toolop";
-import type { FlagProperty, ToolProperty } from "../toolsys/toolprop";
 import {
-  PropTypes,
+  Bitfield,
+  Enum,
+  Vector,
   BoolProperty,
   IntProperty,
   FloatProperty,
   EnumProperty,
   StringProperty,
+  ToolPropertyBase,
 } from "../toolsys/toolprop";
+import { SAVED_TYPES, savedTypeId } from "../toolsys/props/type_ids";
 
 import * as util from "../util/util";
 import { ContextLike } from "./controller_abstract";
@@ -22,8 +25,8 @@ type DataPathSetInputs = {
   flagBit: IntProperty;
   useFlagBit: BoolProperty;
   destType: EnumProperty;
-  prop: ToolProperty;
-  [k: string]: ToolProperty;
+  prop: ToolPropertyBase;
+  [k: string]: ToolPropertyBase;
 };
 
 export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp<
@@ -31,7 +34,8 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
   {},
   CTX
 > {
-  propType: number;
+  /** The `type` of the property written, which keeps writes of two kinds from folding. */
+  propType: string;
   _undo: Record<string, unknown> | undefined;
   id: unknown;
   __ctx?: CTX;
@@ -39,7 +43,7 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
   constructor() {
     super();
 
-    this.propType = -1;
+    this.propType = "";
     this._undo = undefined;
   }
 
@@ -47,7 +51,7 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
     const prop = this.inputs.prop;
     const path = this.inputs.dataPath.getValue() as string;
 
-    if (prop.type & (PropTypes.ENUM | PropTypes.FLAG)) {
+    if (prop.has(Enum)) {
       const rdef = ctx.api.resolvePath(ctx, path);
       if (rdef?.subkey !== undefined) {
         let subkey: unknown = rdef.subkey;
@@ -86,17 +90,22 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
     const tool = new DataPathSetOp<CTX>();
 
     tool.propType = prop.type;
-    tool.inputs.destType.setValue(prop.type);
 
     if ((rdef.dpath?.flag ?? 0) & DataFlags.USE_FULL_UNDO) {
       tool.inputs.fullSaveUndo.setValue(true);
     }
 
-    let mask = PropTypes.FLAG | PropTypes.ENUM;
-    mask |= PropTypes.VEC2 | PropTypes.VEC3 | PropTypes.VEC4 | PropTypes.QUAT;
+    const items = prop.has(Enum) ? prop.enum : undefined;
+    const isFlag = items !== undefined && prop.has(Bitfield);
 
-    if (rdef.subkey !== undefined && prop.type & mask) {
-      if (prop.type & (PropTypes.ENUM | PropTypes.FLAG)) {
+    // `exec` tests for a flag, which a property of an app's own class can be too
+    const typeId = isFlag ? SAVED_TYPES.FLAG : savedTypeId(prop.type);
+    if (typeId !== 0) {
+      tool.inputs.destType.setValue(typeId);
+    }
+
+    if (rdef.subkey !== undefined && (items !== undefined || prop.has(Vector))) {
+      if (items !== undefined) {
         let i = datapath.length - 1;
 
         //chop off enum selector
@@ -109,7 +118,7 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
         }
 
         if (i >= 0) {
-          if (!value && prop.type === PropTypes.ENUM) {
+          if (!value && !isFlag) {
             /* This is a no-op. */
             return undefined;
           }
@@ -123,19 +132,19 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
       }
 
       let subkey: unknown = rdef.subkey;
-      if (typeof subkey !== "number" && prop.type & (PropTypes.ENUM | PropTypes.FLAG)) {
+      if (typeof subkey !== "number" && items !== undefined) {
         // fetch the key from the enum/flag value
-        subkey = (prop as unknown as EnumProperty).enum.values[subkey as string];
+        subkey = items.values[subkey as string];
       }
 
-      if (prop.type === PropTypes.FLAG) {
+      if (isFlag) {
         tool.inputs.flagBit.setValue(subkey as number);
         tool.inputs.useFlagBit.setValue(true);
       }
 
-      if (prop.type === PropTypes.ENUM) {
+      if (items !== undefined && !isFlag) {
         value = subkey;
-      } else if (prop.type === PropTypes.FLAG) {
+      } else if (isFlag) {
         let value2 = ctx.api.getValue(ctx, datapath) as unknown;
 
         if (typeof value2 !== "number") {
@@ -294,16 +303,16 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
 
       // a bit or item of an enum is written here, and a whole value through setValue below,
       // which honours a custom setter and notifies
-      if (rdef?.subkey && (rdef.prop?.type ?? 0) & (PropTypes.ENUM | PropTypes.FLAG)) {
+      const prop = rdef?.prop;
+      if (rdef?.subkey && prop instanceof ToolPropertyBase && prop.has(Enum)) {
         const old = (rdef.obj as Record<string, unknown>)[rdef.key as string];
         let key: unknown = rdef.subkey;
-        const prop = rdef.prop as unknown as EnumProperty | FlagProperty;
 
         if (typeof key !== "number") {
           key = prop.enum.values[key as string];
         }
 
-        if (prop.type === PropTypes.FLAG) {
+        if (prop.has(Bitfield)) {
           if (this._undo![path]) {
             rdef.obj[rdef.key as string] |= key as number;
           } else {
@@ -313,15 +322,13 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
           rdef.obj[rdef.key as string] = key;
         }
 
-        const rprop = rdef.prop as ToolProperty;
-
         {
-          using execCtx = rprop.execWithContext();
+          using execCtx = prop.execWithContext();
           execCtx.dataref = rdef.obj;
           execCtx.datapath = path;
           execCtx.ctx = ctx;
 
-          rprop._fire("change", (rdef.obj as Record<string, unknown>)[rdef.key as string], old);
+          prop._fire("change", (rdef.obj as Record<string, unknown>)[rdef.key as string], old);
         }
 
         fireEnclosingChange(ctx, rdef);
@@ -354,7 +361,7 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
       let value = this.inputs.prop.getValue() as number;
       const useFlagBit = this.inputs.useFlagBit.getValue() as boolean;
 
-      if (useFlagBit && (this.inputs.destType.getValue() as number) === PropTypes.FLAG) {
+      if (useFlagBit && (this.inputs.destType.getValue() as number) === SAVED_TYPES.FLAG) {
         const bit = this.inputs.flagBit.getValue() as number;
 
         value = !!(value & bit) as unknown as number;
@@ -400,7 +407,7 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
         fullSaveUndo: new BoolProperty(false),
         flagBit     : new IntProperty(),
         useFlagBit  : new BoolProperty(),
-        destType    : new EnumProperty(PropTypes.INT, { enum: PropTypes }),
+        destType    : new EnumProperty(SAVED_TYPES.INT, { enum: SAVED_TYPES }),
       },
     };
   }

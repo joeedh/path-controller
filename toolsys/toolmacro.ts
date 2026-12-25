@@ -2,7 +2,7 @@
 import nstructjs from "../util/struct";
 
 import { StructableClass, StructReader } from "../util/nstructjs";
-import { ToolProperty } from "./toolprop";
+import { ToolPropertyBase } from "./toolprop";
 import { CanRunResult, IToolOpConstructor, ResolvedToolDef, ToolDef, ToolOp } from "./toolop";
 import { ContextLike, ToolOpAny } from "../controller/controller_abstract";
 import { defaultRegistry, defaultsFor, registryOf } from "./toolregistry";
@@ -261,7 +261,7 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
       i++;
     }
 
-    const inputs: Record<string, ToolProperty> = {};
+    const inputs: Record<string, ToolPropertyBase> = {};
     const selfInputs = this.inputs;
 
     for (const k in selfInputs) {
@@ -325,12 +325,12 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
     return this;
   }
 
-  override hasDefault(toolprop: ToolProperty, key: string = toolprop.apiname ?? ""): boolean {
+  override hasDefault(toolprop: ToolPropertyBase, key: string = toolprop.apiname ?? ""): boolean {
     const cls = this._getTypeClass();
     return defaultsFor(cls).has(cls, key, toolprop);
   }
 
-  override getDefault(toolprop: ToolProperty, key: string = toolprop.apiname ?? ""): unknown {
+  override getDefault(toolprop: ToolPropertyBase, key: string = toolprop.apiname ?? ""): unknown {
     const cls = this._getTypeClass();
     const defaults = defaultsFor(cls);
 
@@ -372,7 +372,7 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
       const tool = this.tools[i1];
       const toolInputs = tool.inputs as any;
 
-      const prop = toolInputs[srcoutput as string] as ToolProperty;
+      const prop = toolInputs[srcoutput as string] as ToolPropertyBase;
       if (prop === selfInputs[srcoutput as string]) {
         delete selfInputs[srcoutput as string];
       }
@@ -381,7 +381,7 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
     if (dstprops === "inputs") {
       const tool = this.tools[i2];
       const toolInputs = tool.inputs as any;
-      const prop = toolInputs[dstinput as string] as ToolProperty;
+      const prop = toolInputs[dstinput as string] as ToolPropertyBase;
 
       if (selfInputs[dstinput as string] === prop) {
         delete selfInputs[dstinput as string];

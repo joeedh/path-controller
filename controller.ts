@@ -32,9 +32,6 @@ export { vectormath };
 import * as math from "./util/math";
 export { math };
 
-import * as toolprop_abstract from "./toolsys/toolprop_abstract";
-export { toolprop_abstract };
-
 import * as html5_fileapi from "./util/html5_fileapi";
 export { html5_fileapi };
 

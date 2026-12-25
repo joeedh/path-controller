@@ -1,11 +1,10 @@
-import { PropTypes } from "../toolsys/toolprop_abstract";
 import { Quat, Vector2, Vector3, Vector4 } from "../util/vectormath";
 import * as toolprop from "../toolsys/toolprop";
 import { cachering } from "../util/util";
-import { ToolProperty } from "../toolsys/toolprop";
+import { ToolPropertyBase } from "../toolsys/toolprop";
 import type { DataAPI, DataStruct } from "./controller";
 import type { ContextLike, ModelInterface } from "./controller_abstract";
-import type { Access, Enum, Numeric, ToolPropertyTypes, UnitSpec } from "../toolsys/toolprop";
+import type { Access, Enum, Numeric, UnitSpec } from "../toolsys/toolprop";
 
 declare global {
   interface PathUXDebug {
@@ -33,7 +32,7 @@ export type CallbackThis<
   DATAREF,
   CTX extends ContextLike = ContextLike,
   T = unknown,
-> = ToolProperty<T> & { dataref: DATAREF; ctx: CTX; datactx: CTX; datapath: string };
+> = ToolPropertyBase<T> & { dataref: DATAREF; ctx: CTX; datactx: CTX; datapath: string };
 
 /**
  * Extended ToolProperty interface covering methods on various subclasses
@@ -41,7 +40,7 @@ export type CallbackThis<
  * via its fluent builder pattern. These methods exist at runtime but live
  * on subclasses rather than the ToolProperty base class.
  */
-export interface DataPathToolProperty extends ToolProperty {
+export interface DataPathToolProperty extends ToolPropertyBase {
   /* Narrow nullable base-class fields for builder usage */
   uiname: string;
   description: string;
@@ -50,7 +49,7 @@ export interface DataPathToolProperty extends ToolProperty {
   addIcons2(iconmap: Record<string, number>): void;
   addDescriptions(map: Record<string, string>): void;
   addUINames(map: Record<string, string>): void;
-  dynamicMeta(metaCB: (prop: ToolProperty) => void): this;
+  dynamicMeta(metaCB: (prop: ToolPropertyBase) => void): this;
   _getValue?: () => unknown;
   _setValue?: (val: unknown) => void;
 }
@@ -63,18 +62,20 @@ interface PropertyCategories {
   enum?: Enum;
 }
 
-const propCacheRings: Record<number, cachering<ToolProperty>> = {};
+const propCacheRings = new Map<unknown, cachering<ToolPropertyBase>>();
 
-export function getTempProp<P extends ToolProperty | ToolPropertyTypes>(type: number): P {
-  if (!(type in propCacheRings)) {
-    const cls = ToolProperty.getClass(type);
-    if (!cls) {
-      throw new Error("Unknown property type " + type);
-    }
-    propCacheRings[type] = cachering.fromConstructor(cls as unknown as new () => ToolProperty, 32);
+/**
+ * A property of the class `cls` to use for a moment. There are 32 for each class, handed out in
+ * turn, so one holds what its last user left in it.
+ */
+export function getTempProp<P extends ToolPropertyBase>(cls: new () => P): P {
+  let ring = propCacheRings.get(cls);
+  if (!ring) {
+    ring = cachering.fromConstructor<ToolPropertyBase>(cls, 32);
+    propCacheRings.set(cls, ring);
   }
 
-  return propCacheRings[type].next() as P;
+  return ring.next() as P;
 }
 
 export class DataPathError extends Error {}
@@ -127,17 +128,18 @@ export function suggestPropertyKeys(key: string, available: string[]): string {
   return msg;
 }
 
+/** The value class of a vector or quaternion property, by the property's `type`. */
 export function getVecClass(
-  proptype: number
+  proptype: string
 ): typeof Vector2 | typeof Vector3 | typeof Vector4 | typeof Quat {
   switch (proptype) {
-    case PropTypes.VEC2:
+    case "vec2":
       return Vector2;
-    case PropTypes.VEC3:
+    case "vec3":
       return Vector3;
-    case PropTypes.VEC4:
+    case "vec4":
       return Vector4;
-    case PropTypes.QUAT:
+    case "quat":
       return Quat;
     default:
       throw new Error("bad prop type " + proptype);
@@ -145,8 +147,8 @@ export function getVecClass(
 }
 
 interface DataPathGetSet {
-  get: ((this: ToolProperty) => unknown) | undefined;
-  set: ((this: ToolProperty, val: unknown) => void) | undefined;
+  get: ((this: ToolPropertyBase) => unknown) | undefined;
+  set: ((this: ToolPropertyBase, val: unknown) => void) | undefined;
   dataref: unknown;
   datapath: string | undefined;
   ctx: unknown;
@@ -160,9 +162,9 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
   flag: number;
   struct: unknown;
   parent?: unknown;
-  propGetter?: (prop: ToolProperty) => void;
+  propGetter?: (prop: ToolPropertyBase) => void;
   getSet?: DataPathGetSet;
-  ui_name_get?: (this: ToolProperty) => string;
+  ui_name_get?: (this: ToolPropertyBase) => string;
   // used by dynamicStruct and lists to check if a given struct is valid
   // if empty all structs are considered valid
   validStructs: DataStruct<CTX>[] = [];
@@ -170,7 +172,7 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
   constructor(
     path?: string,
     apiname?: string,
-    prop?: ToolProperty | DataList,
+    prop?: ToolPropertyBase | DataList,
     type: DataTypeValue = DataTypes.PROP
   ) {
     this.type = type;
@@ -181,7 +183,7 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
     this.struct = undefined;
 
     if (type === DataTypes.PROP && this.data && ("" + this.data.uiname).trim().length === 0) {
-      this.data.uiname = ToolProperty.makeUIName(apiname!) as unknown as string;
+      this.data.uiname = ToolPropertyBase.makeUIName(apiname!) as unknown as string;
     }
   }
 
@@ -191,7 +193,7 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
    *
    * @param metaCB: (enumProp: EnumProperty|FlagsProperty) => void
    */
-  dynamicMeta(metaCB: (prop: ToolProperty) => void): this {
+  dynamicMeta(metaCB: (prop: ToolPropertyBase) => void): this {
     (this.data as DataPathToolProperty).dynamicMeta(metaCB);
     return this;
   }
@@ -228,7 +230,7 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
     return this;
   }
 
-  setProp(prop: ToolProperty): void {
+  setProp(prop: ToolPropertyBase): void {
     this.data = prop as DataPathToolProperty;
   }
 
@@ -258,7 +260,7 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
    *  tool property to modify
    *
    * */
-  customPropCallback(callback: (prop: ToolProperty) => void): this {
+  customPropCallback(callback: (prop: ToolPropertyBase) => void): this {
     this.flag |= DataFlags.USE_CUSTOM_PROP_GETTER;
     this.propGetter = callback;
 
@@ -406,7 +408,7 @@ export class DataPath<CTX extends ContextLike = ContextLike, T = unknown, OWNER_
    * this.datactx  : ctx
    * this.datapath : datapath
    * */
-  uiNameGetter(func: (this: ToolProperty) => string): this {
+  uiNameGetter(func: (this: ToolPropertyBase) => string): this {
     this.ui_name_get = func;
     return this;
   }
@@ -659,8 +661,8 @@ interface ToolDefResult {
   toolpath: string;
   description: string | undefined;
   is_modal: boolean;
-  inputs: Record<string, ToolProperty>;
-  outputs: Record<string, ToolProperty>;
+  inputs: Record<string, ToolPropertyBase>;
+  outputs: Record<string, ToolPropertyBase>;
 }
 
 export class ToolOpIface {

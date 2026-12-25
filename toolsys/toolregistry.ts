@@ -1,6 +1,6 @@
 import { DataPath, DataPathError } from "../controller/controller_base";
 import type { DataAPI, DataStruct } from "../controller";
-import { ToolProperty } from "./toolprop";
+import { ToolPropertyBase } from "./toolprop";
 import { SavedToolDefaults, ToolPropertyCache } from "./tooldefaults";
 import type { IToolOpConstructor, ToolOp } from "./toolop";
 import type { MacroClassType } from "./toolmacro";
@@ -318,7 +318,7 @@ export class ToolRegistry {
       // there would leave the macro's declared inputs permanently bound to a live op
       const prop = def.inputs[k].copy();
 
-      prop.uiname = prop.uiname || ToolProperty.makeUIName(k);
+      prop.uiname = prop.uiname || ToolPropertyBase.makeUIName(k);
 
       const dpath = new DataPath(k, k, prop);
       st.add(dpath);
