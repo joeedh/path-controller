@@ -1,4 +1,5 @@
 import { ToolOp, PropertySlots, UndoFlags, type CanRunResult } from "../toolsys/toolop";
+import { ToolHandler, type GestureStart } from "../toolsys/toolhandler";
 import {
   BoolProperty,
   EnumProperty,
@@ -334,6 +335,10 @@ class Curve1dBSplineCommitOp<CTX extends ContextLike = ContextLike> extends Curv
 
 ToolOp.register(Curve1dBSplineCommitOp);
 
+/**
+ * Moves the selected points of a curve by `off`. Its gesture is {@link BSplineTransformHandler},
+ * which previews with this op and commits another.
+ */
 export class BSplineTransformOp<CTX extends ContextLike> extends ToolOp<
   {
     dataPath: StringProperty;
@@ -343,18 +348,7 @@ export class BSplineTransformOp<CTX extends ContextLike> extends ToolOp<
   {},
   CTX
 > {
-  first = true;
-  start_mpos = new Vector2();
   _undo: Curve1DPoint[] = [];
-  /**
-   * The curve as the gesture found it, before any point the press added: a cancel puts it back, and
-   * a release that changed the curve commits from it. `modalStart` takes it if the editor did not.
-   */
-  gestureStart: Curve1DObject | undefined;
-  /** The curve object the gesture edits; a datapath that names another one ends the edits. */
-  gestureCurve: Curve1DObject | undefined;
-  /** Runs the commit op; `BSplineCurve.runTool` sets it, so the commit follows the widget's toolUndo. */
-  commit: ((ctx: CTX, op: ToolOp) => void) | undefined;
 
   static tooldef() {
     return {
@@ -364,7 +358,7 @@ export class BSplineTransformOp<CTX extends ContextLike> extends ToolOp<
         off     : new Vec2Property(),
         dpi     : new FloatProperty(1.0),
       },
-      is_modal: true,
+      modal   : BSplineTransformHandler,
       // the drag only previews; its release commits one step, or none for a curve it left as it was
       undoflag: UndoFlags.NO_UNDO,
       outputs : {},
@@ -437,115 +431,16 @@ export class BSplineTransformOp<CTX extends ContextLike> extends ToolOp<
     return curve1d;
   }
 
-  endDrag(cancel = false) {
-    this.modalEnd(cancel);
-  }
-
-  on_pointerup(_e: PointerEvent) {
-    this.endDrag();
-  }
-
-  /** The browser took the pointer away, so the drag ends as Escape ends it (J92). */
-  on_pointercancel(_e: PointerEvent) {
-    this.endDrag(true);
-  }
-
-  /** The curve the datapath names, while it is still the one the gesture started on. */
-  heldCurve(ctx: CTX): Curve1DObject | undefined {
+  /** Moves the points from where the gesture found them, since `off` is measured from there. */
+  override reexec(ctx: CTX) {
     const curve1d = this.getCurve1d(ctx);
-    return this.gestureCurve === undefined || curve1d === this.gestureCurve ? curve1d : undefined;
-  }
-
-  override modalStart(ctx: CTX): Promise<unknown> {
-    const promise = super.modalStart(ctx);
-
-    const curve1d = this.getCurve1d(ctx);
-    if (!curve1d) {
-      console.log("Failed to get curve1d!");
-      return promise;
-    }
-    this.gestureCurve = curve1d;
-
-    const bspline = (curve1d.generators as { active: BSplineCurve }).active;
-    for (const p of bspline.points) {
-      p.startco.load(p.co);
-    }
-    this.gestureStart ??= curve1d.copy();
-
-    return promise;
-  }
-
-  /**
-   * Ends the gesture. A cancel puts back the curve it found; a release that changed the curve
-   * dispatches one `Curve1dBSplineCommitOp` from the curve it found to the one it left (J99).
-   * If the datapath came to name another curve object meanwhile (New, Open, another brush), a
-   * cancel puts back only the object the gesture edited, and a release commits nothing.
-   */
-  override modalEnd(was_cancelled?: boolean) {
-    const ctx = this.modal_ctx;
-    const curve1d = ctx && this.heldCurve(ctx);
-    const edited = this.gestureCurve ?? curve1d;
-    const start = this.gestureStart;
-    const commit = this.commit;
-    this.gestureStart = undefined;
-    this.gestureCurve = undefined;
-    this.commit = undefined;
-    // every way out of the drag ends its fast preview, Escape included (J93)
-    if (edited) {
-      edited.generators.active.fastmode = false;
-    }
-    if (was_cancelled && edited && start) {
-      edited.load(start);
-      edited._fireEvent("update", edited);
-      if (ctx) {
-        notifyCurve(ctx, this.getInputs().dataPath);
-      }
-    } else if (ctx && curve1d && start && !start.equals(curve1d)) {
-      const op = new Curve1dBSplineCommitOp<CTX>();
-      op.inputs.dataPath.setValue(this.getInputs().dataPath);
-      op.before = start;
-      op.result = curve1d.copy();
-      op.applied = true;
-      if (commit) {
-        commit(ctx, op);
-      } else {
-        (ctx as unknown as CurveToolContext).api.execTool(ctx, op);
-      }
-    }
-    super.modalEnd(was_cancelled);
-  }
-
-  on_pointermove(e: { x: number; y: number }) {
-    const mpos = new Vector2().loadXY(e.x, e.y);
-    if (this.first) {
-      this.start_mpos.load(mpos);
-      this.first = false;
-      return;
-    }
-
-    const curve1d = this.heldCurve(this.modal_ctx!);
     if (curve1d) {
-      curve1d.generators.active.fastmode = true;
+      const bspline = (curve1d.generators as { active: BSplineCurve }).active;
+      for (const p of bspline.points) {
+        p.co.load(p.startco);
+      }
+      this.exec(ctx);
     }
-
-    const { dpi } = this.getInputs();
-    const off = new Vector2(mpos).sub(this.start_mpos).mulScalar(dpi ?? 1.0);
-    off[1] = -off[1];
-
-    this.inputs.off.setValue(off);
-
-    if (!curve1d) return;
-
-    const bspline = (curve1d.generators as { active: BSplineCurve }).active;
-    for (const p of bspline.points) {
-      p.co.load(p.startco);
-    }
-
-    this.exec(this.modal_ctx!);
-  }
-
-  on_pointerdown(_e: unknown) {
-    this.endDrag();
   }
 
   exec(ctx: CTX) {
@@ -577,6 +472,117 @@ export class BSplineTransformOp<CTX extends ContextLike> extends ToolOp<
     bspline.updateKnots();
     bspline.update();
     bspline.redraw();
+  }
+}
+
+/** Drags the selected points of a curve, and commits the change as one step on release. */
+export class BSplineTransformHandler<CTX extends ContextLike> extends ToolHandler<
+  BSplineTransformOp<CTX>,
+  CTX
+> {
+  /**
+   * The curve as the gesture found it, before any point the press added: a cancel puts it back, and
+   * a release that changed the curve commits from it. `start` takes it if the editor did not.
+   */
+  gestureStart: Curve1DObject | undefined;
+  /** The curve object the gesture edits; a datapath that names another one ends the edits. */
+  gestureCurve: Curve1DObject | undefined;
+  /** Runs the commit op. An editor sets it, so that the commit follows the widget's toolUndo. */
+  commit: ((ctx: CTX, op: ToolOp) => void) | undefined;
+  /** Where the drag began, which the first move sets. */
+  private dragStart: Vector2 | undefined;
+  private moved = false;
+
+  override start(ctx: CTX, how?: GestureStart) {
+    super.start(ctx, how);
+
+    const curve1d = this.op.getCurve1d(ctx);
+    if (!curve1d) {
+      console.log("Failed to get curve1d!");
+      return;
+    }
+    this.gestureCurve = curve1d;
+
+    const bspline = (curve1d.generators as { active: BSplineCurve }).active;
+    for (const p of bspline.points) {
+      p.startco.load(p.co);
+    }
+    this.gestureStart ??= curve1d.copy();
+  }
+
+  /** The curve the datapath names, while it is still the one the gesture started on. */
+  private heldCurve(ctx: CTX): Curve1DObject | undefined {
+    const curve1d = this.op.getCurve1d(ctx);
+    return this.gestureCurve === undefined || curve1d === this.gestureCurve ? curve1d : undefined;
+  }
+
+  on_pointerdown(_e: PointerEvent) {
+    this.end();
+  }
+
+  on_pointermove(e: { x: number; y: number }) {
+    const mpos = new Vector2().loadXY(e.x, e.y);
+    if (this.dragStart === undefined) {
+      this.dragStart = mpos;
+      return;
+    }
+
+    const { dpi } = this.op.getInputs();
+    const off = mpos.sub(this.dragStart).mulScalar(dpi ?? 1.0);
+    off[1] = -off[1];
+    this.inputs.off.setValue(off);
+
+    const curve1d = this.heldCurve(this.ctx!);
+    if (curve1d) {
+      this.moved = true;
+      curve1d.generators.active.fastmode = true;
+      this.apply();
+    }
+  }
+
+  on_pointerup(_e: PointerEvent) {
+    this.end();
+  }
+
+  /**
+   * Ends the gesture. A cancel puts back the curve it found; a release that changed the curve
+   * dispatches one `Curve1dBSplineCommitOp` from the curve it found to the one it left (J99).
+   * If the datapath came to name another curve object meanwhile (New, Open, another brush), a
+   * cancel puts back only the object the gesture edited, and a release commits nothing.
+   */
+  override end(cancelled = false) {
+    const { ctx, commit, op, gestureStart: before } = this;
+    const curve1d = ctx && this.heldCurve(ctx);
+    const edited = this.gestureCurve ?? curve1d;
+    this.gestureStart = this.gestureCurve = this.commit = undefined;
+
+    // every way out of the drag ends its fast preview, Escape included (J93)
+    if (edited) {
+      edited.generators.active.fastmode = false;
+    }
+    if (ctx && cancelled && edited && before) {
+      edited.load(before);
+      edited._fireEvent("update", edited);
+      notifyCurve(ctx, op.getInputs().dataPath);
+    } else if (ctx && !cancelled && curve1d && before) {
+      // an `apply` may still wait for the toolstack, and the commit reads the curve now
+      if (this.moved) {
+        void op.reexec(ctx);
+      }
+      if (!before.equals(curve1d)) {
+        const step = new Curve1dBSplineCommitOp<CTX>();
+        step.inputs.dataPath.setValue(op.getInputs().dataPath);
+        step.before = before;
+        step.result = curve1d.copy();
+        step.applied = true;
+        if (commit) {
+          commit(ctx, step);
+        } else {
+          (ctx as unknown as CurveToolContext).api.execTool(ctx, step);
+        }
+      }
+    }
+    super.end(cancelled);
   }
 }
 

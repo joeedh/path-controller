@@ -114,6 +114,11 @@ export class ToolHandler<
     return this._running;
   }
 
+  /** True once `end` was called, which may come before the gesture could start. */
+  get ended(): boolean {
+    return this._ended;
+  }
+
   /** True once the gesture has been cancelled. */
   get cancelled(): boolean {
     return this._cancelled;
