@@ -287,12 +287,16 @@ function send(event: ToolEvent): void {
   }
 }
 
-/** Starts a tool and returns its id. Called only while tracking is on. */
+/**
+ * Starts a tool and returns its id. Called only while tracking is on. `headless` says that the
+ * op will not start the gesture it has.
+ */
 export function toolBegin(
   call: ToolCall,
   op?: ToolOpAny,
   parent?: ToolOpAny,
-  stage: ToolStage = "canRun"
+  stage: ToolStage = "canRun",
+  headless = false
 ): number {
   const id = nextId++;
   const toolpath = op ? toolpathOf(op) : undefined;
@@ -307,7 +311,7 @@ export function toolBegin(
     call,
     toolpath,
     command: op ? (spellings.get(op) ?? command) : undefined,
-    modal  : !!op?.is_modal,
+    modal  : !!op && !headless && (!!op.is_modal || op.handlerClass() !== undefined),
     route  : outer ? outer.start.route : (route ?? CODE),
   };
   if (op) {

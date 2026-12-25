@@ -16,6 +16,8 @@ import { defaultRegistry } from "../toolsys/toolregistry";
 import { Parser, splitToolPath } from "../toolsys/toolpath_parser";
 import type { ParseToolPathResult } from "../toolsys/toolpath_parser";
 import type { ToolRegistry } from "../toolsys/toolregistry";
+import type { ToolStartOptions } from "../toolsys/gesture";
+import type { AnyToolHandler } from "../toolsys/toolhandler";
 import { isBitfield, itemsOf } from "./item_props";
 import { notifyPathChange } from "./pathwatch";
 import { fireEnclosingChange } from "./property_structs";
@@ -56,7 +58,14 @@ export interface IToolStack {
   setRestrictedToolContext(ctx: unknown): void;
   reset(ctx?: unknown): void;
   execOrRedo(ctx: unknown, tool: ToolOpAny, compareInputs?: boolean): Promise<boolean>;
-  execTool(ctx: unknown, toolop: ToolOpAny, event?: PointerEvent): Promise<void>;
+  execTool(
+    ctx: unknown,
+    toolop: ToolOpAny,
+    event?: PointerEvent,
+    options?: ToolStartOptions
+  ): Promise<void>;
+  /** The running handler of the gesture that `op` is in, if any. */
+  gestureOf(op: ToolOpAny): AnyToolHandler | undefined;
   /** Runs the op, or folds it into a matching head; true when it pushed. */
   foldOrExec(ctx: unknown, toolop: ToolOpAny): Promise<boolean>;
   toolCancel(ctx: unknown, toolop: ToolOpAny): void;

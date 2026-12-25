@@ -1,0 +1,388 @@
+// Runs a gesture for the toolstack, from its handler's start to its last ending step. Internal to
+// toolsys, and not re-exported by index.ts
+import type { ContextLike, ToolOpAny } from "../controller/controller_abstract";
+import { ToolHandler, type AnyToolHandler, type GestureStart } from "./toolhandler";
+import { UndoFlags, type ToolExecPhase } from "./toolop";
+import { toolEnd, toolHoldsInput, toolStage, toolThrew } from "./activity";
+
+/** What `execTool` takes beside the op and the press. */
+export interface ToolStartOptions {
+  /** The handler to run the gesture with, in place of a new one of the op's handler class. */
+  handler?: AnyToolHandler;
+  /** The pointers the gesture holds as it starts, the first its own. Overrides the event. */
+  pointers?: GestureStart["pointers"];
+  /** False runs the op once from its inputs, as an op with no handler runs. */
+  modal?: boolean;
+}
+
+/** What a gesture needs of the toolstack that runs it. */
+export interface GestureStack {
+  /** Takes the lock if it is free, and returns what releases it. */
+  claim(label: string): (() => void) | undefined;
+  /** Runs `cb` under the lock, once it is free. */
+  protect(label: string, cb: () => Promise<void>, changes?: boolean): Promise<void>;
+  /** Whether `op` is the entry the next undo would undo. */
+  isHead(op: ToolOpAny): boolean;
+  /** Drops `op` from the head and puts `branch` back as the redo entries. */
+  drop(branch: readonly ToolOpAny[]): void;
+  report(op: ToolOpAny, ctx: ContextLike, error: unknown, phase: ToolExecPhase): Promise<void>;
+  touch(): void;
+  opened(gesture: Gesture): void;
+  closed(gesture: Gesture): void;
+}
+
+/**
+ * Runs `steps` in order, waiting only where one yields a promise, so that steps with nothing to
+ * wait for finish before this returns.
+ */
+function drive(
+  steps: Generator<unknown, void, void>,
+  resume: () => IteratorResult<unknown, void> = () => steps.next()
+): void | Promise<void> {
+  for (let at = resume(); !at.done; at = steps.next()) {
+    if (at.value instanceof Promise) {
+      return at.value.then(
+        () => drive(steps),
+        (error: unknown) => drive(steps, () => steps.throw(error))
+      );
+    }
+  }
+}
+
+/** One gesture of one op on the toolstack. */
+export class Gesture implements NonNullable<AnyToolHandler["_link"]> {
+  /** True when the handler ended before it took the input. */
+  declined = false;
+
+  private readonly _pushed: boolean;
+  private _starting = true;
+  private _applied = false;
+  /** An `apply` that waits for the lock. */
+  private _due = false;
+  /** The re-run that has not finished. */
+  private _rerun: Promise<void> | undefined;
+  private _failure: { error: unknown } | undefined;
+  private _closed = false;
+
+  /**
+   * @param branch the redo entries the op's push displaced
+   * @param activityId the op's id while tool activity is tracked, or 0
+   */
+  constructor(
+    readonly op: ToolOpAny,
+    readonly handler: AnyToolHandler,
+    private readonly _stack: GestureStack,
+    private readonly _ctx: ContextLike,
+    private readonly _branch: readonly ToolOpAny[],
+    private readonly _activityId: number
+  ) {
+    this._pushed = !(op.undoflag & UndoFlags.NO_UNDO);
+  }
+
+  /** Starts the handler, under the lock the caller holds. A throw is left for `abandon`. */
+  async start(how: GestureStart) {
+    const { handler } = this;
+    handler.op = this.op;
+    handler._link = this;
+    if (this._activityId) {
+      toolStage(this._activityId, "modal");
+    }
+    this._stack.opened(this);
+
+    await handler.start(this._ctx, how);
+    // the re-runs of an async `reexec` that `start` asked for
+    while (this._rerun) {
+      await this._rerun;
+      if (this._due && !handler.cancelled) {
+        this._due = false;
+        this._track(this._reexec());
+      }
+    }
+    this._starting = false;
+    this.declined = !handler.running && !this._closed;
+  }
+
+  /** Takes the input back from a handler whose start threw. */
+  giveBack() {
+    this.handler._fail();
+  }
+
+  /** Ends a gesture that did not start, once the toolstack has dropped its entry. */
+  abandon(failure?: { error: unknown }) {
+    this._starting = false;
+    this._failure = failure;
+    this.handler._fail();
+    this._report();
+    this._close();
+    this._settle();
+  }
+
+  holdsInput(holds: boolean) {
+    if (this._activityId) {
+      toolHoldsInput(this.op, holds);
+    }
+  }
+
+  apply() {
+    if (this._due) {
+      return;
+    }
+    if (this._starting) {
+      if (this._rerun) {
+        this._due = true;
+      } else {
+        this._track(this._reexec());
+      }
+      return;
+    }
+
+    const release = this._stack.claim("applyTool");
+    if (!release) {
+      this._due = true;
+      void this._stack.protect("applyTool", async () => this._applyDue(), false);
+      return;
+    }
+
+    let rerun: void | Promise<void>;
+    try {
+      rerun = this._reexec();
+    } catch (error) {
+      release();
+      this._threw(error);
+      return;
+    }
+    if (rerun) {
+      this._track(rerun);
+      rerun.then(release, (error: unknown) => {
+        release();
+        this._threw(error);
+      });
+    } else {
+      release();
+    }
+  }
+
+  end() {
+    if (this._closed || (this._starting && !this.handler.running)) {
+      return;
+    }
+    if (this.handler.cancelled) {
+      // its turn at the lock may come before the ending steps
+      this._due = false;
+    }
+
+    // nothing to undo and nothing running, so a preview need not wait for the commit it queued
+    if (!this._pushed && !this._due && !this._rerun) {
+      const steps = drive(this._endSteps());
+      if (steps) {
+        void steps.then(() => this._settle());
+      } else {
+        this._settle();
+      }
+      return;
+    }
+
+    const release = this._stack.claim("endTool");
+    if (!release) {
+      void this._stack
+        .protect("endTool", async () => drive(this._endSteps()))
+        .then(() => this._settle());
+      return;
+    }
+    const settle = () => {
+      release();
+      this._settle();
+    };
+    const steps = drive(this._endSteps());
+    if (steps) {
+      void steps.then(settle);
+    } else {
+      settle();
+    }
+  }
+
+  private async _applyDue() {
+    if (!this._due || this._closed) {
+      return;
+    }
+    this._due = false;
+    try {
+      const rerun = this._reexec();
+      this._track(rerun);
+      await rerun;
+    } catch (error) {
+      this._threw(error);
+    }
+  }
+
+  private _reexec(): void | Promise<void> {
+    if (this._pushed && !this._stack.isHead(this.op)) {
+      console.warn("apply: the op is no longer at the head of the stack", this.op);
+      return;
+    }
+    this._applied = true;
+    return this.op.reexec(this._ctx);
+  }
+
+  private _track(rerun: void | Promise<void>) {
+    if (!rerun) {
+      return;
+    }
+    this._rerun = rerun;
+    const done = () => {
+      if (this._rerun === rerun) {
+        this._rerun = undefined;
+      }
+    };
+    rerun.then(done, done);
+  }
+
+  /** Cancels the gesture for what a re-run threw. */
+  private _threw(error: unknown) {
+    if (this._failure || this._closed) {
+      return;
+    }
+    console.error(error);
+    this._failure = { error };
+    if (this.handler.cancelled || !this.handler.running) {
+      return;
+    }
+    this.handler.end(true);
+  }
+
+  private *_endSteps(): Generator<unknown, void, void> {
+    if (this._closed) {
+      return;
+    }
+    const { op, handler } = this;
+    try {
+      if (this._failure) {
+        // a re-run threw after `end(false)` was called as well
+        handler._fail();
+        yield this._reportError(this._failure.error, "reexec");
+      }
+      if (!handler.cancelled) {
+        yield* this._commitSteps();
+      }
+      if (handler.cancelled) {
+        yield* this._cancelSteps();
+      } else {
+        op.saveDefaultInputs();
+        // cached while the op was still small; the next ask measures it
+        op.__memsize = undefined;
+        this._report();
+        if (this._pushed && !this._applied && this._stack.isHead(op)) {
+          this._stack.drop(this._branch);
+        }
+      }
+    } catch (error) {
+      console.error(error);
+      this._failure ??= { error };
+      this._report();
+    }
+    this._close();
+  }
+
+  private *_commitSteps(): Generator<unknown, void, void> {
+    let phase: ToolExecPhase = "reexec";
+    try {
+      if (this._due) {
+        this._due = false;
+        yield this._reexec();
+      }
+      phase = "finish";
+      yield this.op.finish?.(this._ctx, false);
+    } catch (error) {
+      console.error(error);
+      this._failure = { error };
+      this.handler._fail();
+      yield this._reportError(error, phase);
+    }
+  }
+
+  private *_cancelSteps(): Generator<unknown, void, void> {
+    const { op } = this;
+    this._due = false;
+    try {
+      yield op.finish?.(this._ctx, true);
+    } catch (error) {
+      console.error(error);
+      this._failure ??= { error };
+      yield this._reportError(error, "finish");
+    }
+    this._report();
+
+    if (!this._pushed) {
+      return;
+    }
+    // something pushed since then sits on top; undoing it would undo the wrong op
+    if (!this._stack.isHead(op)) {
+      console.warn("cancel: the op is no longer at the head of the stack", op);
+      return;
+    }
+    try {
+      yield op.undo(this._ctx);
+    } catch (error) {
+      // the entry stays, since the op is still applied
+      console.error(error);
+      this._failure ??= { error };
+      yield this._reportError(error, "undo");
+      return;
+    }
+    this._stack.drop(this._branch);
+  }
+
+  private _reportError(error: unknown, phase: ToolExecPhase) {
+    return this._stack.report(this.op, this._ctx, error, phase);
+  }
+
+  /** Ends the tool's activity event. A second call does nothing. */
+  private _report() {
+    if (!this._activityId) {
+      return;
+    }
+    if (this._failure) {
+      toolThrew(this._activityId, this._failure.error);
+    } else {
+      toolEnd(this._activityId, this.handler.cancelled ? "cancelled" : "ran");
+    }
+  }
+
+  private _close() {
+    if (this._closed) {
+      return;
+    }
+    this._closed = true;
+    this.handler._stop();
+    this._stack.closed(this);
+    this._stack.touch();
+  }
+
+  private _settle() {
+    this.handler._settled(this._failure);
+  }
+}
+
+/** Ends a gesture as cancelled, whether a handler or an op with `is_modal` runs it. */
+export function cancelGesture(from: ToolOpAny | AnyToolHandler) {
+  if (from instanceof ToolHandler) {
+    from.end(true);
+  } else {
+    from.modalEnd(true);
+  }
+}
+
+/** The handler `toolop` is to be started with, or undefined when it runs headless. */
+export function handlerFor(
+  toolop: ToolOpAny,
+  options: ToolStartOptions | undefined
+): AnyToolHandler | undefined {
+  const cls = options?.modal === false ? undefined : toolop.handlerClass();
+  if (cls === undefined) {
+    if (options?.handler) {
+      throw new Error(`${toolop.constructor.name} runs no gesture, so it takes no handler`);
+    }
+    return undefined;
+  }
+  return options?.handler ?? new cls();
+}

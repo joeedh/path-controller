@@ -3,6 +3,7 @@ export * from "./toolsys";
 export * from "./toolprop";
 export * from "./toolop";
 export * from "./refusal";
+export * from "./toolhandler";
 export * from "./toolmacro";
 export * from "./tooldefaults";
 export * from "./toolregistry";

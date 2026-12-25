@@ -411,6 +411,9 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
   }
 
   add(tool: ToolOpAny): this {
+    if (tool.handlerClass()) {
+      throw new Error(`a macro cannot run the gesture of ${tool.constructor.name} yet`);
+    }
     if (tool.is_modal) {
       this.is_modal = true;
     }

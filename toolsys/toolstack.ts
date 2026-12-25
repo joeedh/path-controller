@@ -16,6 +16,14 @@ import { ContextLike, ToolOpAny } from "../controller/controller_abstract";
 import { noteFollowedInputMoved } from "../controller/notify_gen";
 import type { ModalState } from "../util/simple_events";
 import {
+  cancelGesture,
+  Gesture,
+  handlerFor,
+  type GestureStack,
+  type ToolStartOptions,
+} from "./gesture";
+import type { AnyToolHandler } from "./toolhandler";
+import {
   keepModalPointers,
   releasePointers,
   watchPointers,
@@ -85,6 +93,27 @@ export class ToolStack<
   /** Operations waiting on the lock, not counting the holder. */
   private _lockQueue = 0;
   private _revision = 0;
+  /** The gestures running, innermost last. */
+  private _gestures: Gesture[] = [];
+
+  /** The handler of the innermost gesture running, if any. */
+  get activeHandler(): AnyToolHandler | undefined {
+    return this._gestures.at(-1)?.handler;
+  }
+
+  /** The running handler of the gesture that `op` is in, if any. */
+  gestureOf(op: ToolOpAny): AnyToolHandler | undefined {
+    return this._gestures.find((gesture) => gesture.op === op)?.handler;
+  }
+
+  /** Called before a gesture's handler starts. For an app's toolstack to override. */
+  onGestureStart(_op: ToolOpAny, _handler: AnyToolHandler): void {}
+
+  /**
+   * Called once for each `onGestureStart`, after the gesture's last step, which for a cancelled
+   * one is the undo. A gesture that threw or declined to start counts as cancelled.
+   */
+  onGestureEnd(_op: ToolOpAny, _handler: AnyToolHandler, _cancelled: boolean): void {}
 
   /**
    * Moves whenever the stack may have changed: a push, a fold, an undo, a redo, a cancel, a reset
@@ -194,6 +223,8 @@ export class ToolStack<
 
     this.modalRunning = 0;
     this.modal_running = false;
+    // forgotten rather than ended
+    this._gestures.length = 0;
     this.cur = -1;
     this.length = 0;
     this.touch();
@@ -265,6 +296,54 @@ export class ToolStack<
     }
   }
 
+  /** Takes the lock at once if nothing holds it or waits for it. Returns what releases it. */
+  private _claim(label: string): (() => void) | undefined {
+    // a waiter owns the next turn before it sets the label
+    if (this.locked || this._lockQueue > 0) {
+      return undefined;
+    }
+    let release!: () => void;
+    this._lockTail = new Promise<void>((resolve) => (release = resolve));
+    this._lockLabel = label;
+    const lockToken = activityOn ? lockBegin() : 0;
+    return () => {
+      this._lockLabel = undefined;
+      release();
+      if (lockToken) {
+        lockEnd(lockToken);
+      }
+    };
+  }
+
+  /** What a gesture may do to the stack. */
+  private _gestureStack(): GestureStack {
+    return {
+      claim  : (label) => this._claim(label),
+      protect: (label, cb, changes) => this.protect(label, cb, changes),
+      isHead : (op) => this[this.cur] === op,
+      drop   : (branch) => this._dropHead(branch),
+      report: (op, ctx, error, phase) => this._reportExecError(op, ctx as ContextCls, error, phase),
+      touch  : () => this.touch(),
+      opened: (gesture) => {
+        this._gestures.push(gesture);
+        this.modal_running = true;
+        this.onGestureStart(gesture.op, gesture.handler);
+      },
+      closed: ({ op, handler }) => {
+        const at = this._gestures.findIndex((gesture) => gesture.handler === handler);
+        if (at >= 0) {
+          this._gestures.splice(at, 1);
+          this.modal_running = this._gestures.length > 0;
+        }
+        try {
+          this.onGestureEnd(op, handler, handler.cancelled);
+        } catch (error) {
+          console.error("onGestureEnd threw", error);
+        }
+      },
+    };
+  }
+
   /** Arms the deadlock report, returning the function that disarms it. */
   private _startDeadlockWatchdog(label: string): () => void {
     const timeout = ToolStack.lockWarnTimeoutMS;
@@ -324,9 +403,10 @@ export class ToolStack<
     label: string,
     ctx: ContextCls,
     toolop: ToolOpAny,
-    cb: () => Promise<T>
+    cb: () => Promise<T>,
+    headless = false
   ): Promise<T> {
-    const id = toolBegin(call, toolop);
+    const id = toolBegin(call, toolop, undefined, "canRun", headless);
     return trackRun(
       id,
       (async () => {
@@ -480,10 +560,24 @@ export class ToolStack<
     return this.protect("foldOrExec", fold);
   }
 
-  async execTool(ctx: ContextCls, toolop: ToolOpAny, event?: PointerEvent): Promise<void> {
+  /**
+   * Runs `toolop`, or starts its gesture if it has a handler class. Resolves once the op has run,
+   * or once the gesture has started. A gesture that declined to start resolves too.
+   */
+  async execTool(
+    ctx: ContextCls,
+    toolop: ToolOpAny,
+    event?: PointerEvent,
+    options?: ToolStartOptions
+  ): Promise<void> {
     if (activityOn) {
-      return this._tracked("exec", "execTool", ctx, toolop, () =>
-        this._execTool(ctx, toolop, event)
+      return this._tracked(
+        "exec",
+        "execTool",
+        ctx,
+        toolop,
+        () => this._execTool(ctx, toolop, event, options),
+        options?.modal === false
       );
     }
 
@@ -492,16 +586,15 @@ export class ToolStack<
       await check;
     }
 
-    return this.protect("execTool", () => {
-      return this._execTool(ctx, toolop, event);
-    });
+    return this.protect("execTool", () => this._execTool(ctx, toolop, event, options));
   }
 
   /** Runs synchronous history preflight under the lock before recording or executing the op. */
   private async _execTool(
     ctx: ContextCls | ModalContextCls,
     toolop: this[0] | ToolOpAny,
-    event?: PointerEvent
+    event?: PointerEvent,
+    options?: ToolStartOptions
   ): Promise<void> {
     // Mutates the stack without taking the lock, so every caller must already hold it
     if (!this.locked) {
@@ -509,6 +602,7 @@ export class ToolStack<
     }
 
     this._preflight(ctx as ContextCls, toolop, "exec");
+    const handler = handlerFor(toolop, options);
     if (this.enforceMemLimit) {
       this.limitMemory(this.memLimit, ctx as ContextCls);
     }
@@ -537,13 +631,29 @@ export class ToolStack<
     //}
 
     toolop.execCtx = tctx as ContextCls;
+    let gesture: Gesture | undefined;
 
     try {
       if (pushed) {
         await this._runPhases(toolop, tctx as ContextCls, ["undoPre"]);
       }
 
-      if (toolop.is_modal) {
+      if (handler) {
+        const branch = (pushed && this._undo_branch) || [];
+        const activityId = activityOn ? toolIdOf(toolop) : 0;
+        gesture = new Gesture(toolop, handler, this._gestureStack(), ctx, branch, activityId);
+        try {
+          await gesture.start({ event, pointers: options?.pointers });
+        } catch (error) {
+          gesture.giveBack();
+          await this._reportExecError(toolop, tctx as ContextCls, error, "modalStart");
+          throw error;
+        }
+        if (gesture.declined) {
+          this._rollbackPush(pushed);
+          gesture.abandon();
+        }
+      } else if (toolop.is_modal && options?.modal !== false) {
         toolop.modal_ctx = ctx as ModalContextCls;
 
         this.modal_running = true;
@@ -583,13 +693,7 @@ export class ToolStack<
             }
 
             await asyncCheck(this[this.cur].undo(ctx as ContextCls));
-            this.pop_i(this.cur);
-            this.cur--;
-            this.length = this.cur + 1;
-
-            for (const item of branch ?? []) {
-              this.push(item as this[0]);
-            }
+            this._dropHead(branch ?? []);
           });
         };
 
@@ -628,6 +732,7 @@ export class ToolStack<
       }
     } catch (error) {
       this._rollbackPush(pushed);
+      gesture?.abandon({ error });
       throw error;
     }
   }
@@ -666,42 +771,47 @@ export class ToolStack<
 
   /** Drops the tool the current push added and restores the branch it displaced. */
   private _rollbackPush(pushed: boolean): void {
-    if (!pushed) {
-      return;
+    if (pushed) {
+      this._dropHead(this._undo_branch ?? []);
     }
+  }
 
-    this.pop_i(this.cur);
+  /** Drops the head and whatever is above it, and puts `branch` back as the redo entries. */
+  private _dropHead(branch: readonly ToolOpAny[]): void {
     this.cur--;
-
-    if (this._undo_branch !== undefined) {
-      for (const item of this._undo_branch) {
-        this.push(item as this[0]);
-      }
+    this.length = this.cur + 1;
+    for (const item of branch) {
+      this.push(item as this[0]);
     }
   }
 
   /**
-   * Ends the modal op `from` as cancelled and starts `next` with its pointers: `pointers[0]` is
-   * `next`'s own and the rest are claimed for it already. The pointers stay captured through the
-   * gap, and `next` starts once the cancel's undo has run, from the pointers' latest positions.
-   * A pointer lifted before `next` holds them ends the hand-over with nothing started (or ends
-   * `next` as cancelled, if it had begun). Answers whether `next` is running.
+   * Ends the gesture `from` as cancelled and starts `next` in `handler` with its pointers:
+   * `pointers[0]` is `handler`'s own and the rest are claimed for it already. The pointers stay
+   * captured through the gap, and `next` starts once the cancel's undo has run, from the pointers'
+   * latest positions. A pointer lifted before `handler` holds them ends the hand-over with nothing
+   * started (or ends `handler` as cancelled, if it had begun). Answers whether `handler` is
+   * running.
+   *
+   * `from` may still be an op with `is_modal`, and `next` too when `handler` is undefined.
    */
   async handOver(
     ctx: ModalContextCls,
-    from: ToolOpAny,
+    from: ToolOpAny | AnyToolHandler,
     next: ToolOpAny,
+    handler: AnyToolHandler | undefined,
     pointers: HandedPointer[]
   ): Promise<boolean> {
     let lifted = false;
+    const runs = () => (handler ? handler.running : next.modalRunning);
     const stopWatch = watchPointers(pointers, () => {
-      lifted ||= !next.modalRunning;
+      lifted ||= !runs();
     });
     const elem = keepModalPointers(from._modalstate as ModalState | undefined);
     const ids = pointers.map((p) => p.pointerId);
 
     try {
-      from.modalEnd(true);
+      cancelGesture(from);
       // queued behind the cancel's undo, which the lock runs first
       await this.protect("handOver", async () => {}, false);
       if (lifted) {
@@ -709,11 +819,13 @@ export class ToolStack<
         return false;
       }
 
-      next._pointerId = pointers[0].pointerId;
-      next._pointerType = pointers[0].pointerType;
-      next._extraPointerIds = ids.slice(1);
+      if (!handler) {
+        next._pointerId = pointers[0].pointerId;
+        next._pointerType = pointers[0].pointerType;
+        next._extraPointerIds = ids.slice(1);
+      }
       try {
-        await this.execTool(ctx, next as this[0]);
+        await this.execTool(ctx, next as this[0], undefined, handler && { handler, pointers });
       } catch (error) {
         releasePointers(elem, ids);
         throw error;
@@ -722,10 +834,11 @@ export class ToolStack<
       stopWatch();
     }
 
-    if (lifted && next.modalRunning) {
-      next.modalEnd(true);
+    if (lifted && runs()) {
+      cancelGesture(handler ?? next);
+      return false;
     }
-    return next.modalRunning;
+    return runs();
   }
 
   async toolCancel(ctx: ContextCls, tool: ToolOp): Promise<void> {

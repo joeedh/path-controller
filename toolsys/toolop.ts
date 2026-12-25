@@ -75,6 +75,7 @@ import { ContextLike, ToolOpAny } from "../controller";
 import { StructableClass, StructReader } from "../util/nstructjs";
 import { defaultRegistry, defaultsFor } from "./toolregistry";
 import { activityOn, countCanRun, toolHoldsInput } from "./activity";
+import type { ToolHandlerClass } from "./toolhandler";
 
 /** The default registry's class list, by identity — the array `register` pushes to. */
 export const ToolClasses: IToolOpConstructor[] = defaultRegistry.classes;
@@ -83,13 +84,22 @@ export const ToolClasses: IToolOpConstructor[] = defaultRegistry.classes;
  * Which step of a tool's lifecycle threw. An op's undo snapshot is only complete
  * from `execPre` onward, so a handler deciding whether to reverse itself has to
  * know which of these it is looking at. `redo` is reported whole rather than by
- * inner step, because an overridden one is opaque to the stack.
+ * inner step, because an overridden one is opaque to the stack. `reexec` and `finish`
+ * are steps of a gesture, and after either throws the stack does undo the op.
  */
 export type ToolExecPhase =
-  "undo" | "undoPre" | "execPre" | "exec" | "execPost" | "redo" | "modalStart";
+  | "undo"
+  | "undoPre"
+  | "execPre"
+  | "exec"
+  | "execPost"
+  | "redo"
+  | "modalStart"
+  | "reexec"
+  | "finish";
 
 /** The phases that name a method `runToolPhases` can call. */
-export type RunnableToolPhase = Exclude<ToolExecPhase, "modalStart">;
+export type RunnableToolPhase = Exclude<ToolExecPhase, "modalStart" | "reexec" | "finish">;
 
 /**
  * Runs lifecycle steps in order, awaiting each before starting the next.
@@ -293,6 +303,8 @@ export interface ToolDef<InputSlots = PropertySlots, OutputSlots = PropertySlots
   apiname?: string;
   icon?: number;
   description?: string;
+  /** The handler that receives the events of the gesture this op runs in. */
+  modal?: ToolHandlerClass;
   is_modal?: boolean;
   hotkey?: unknown;
   undoflag?: number;
@@ -929,7 +941,8 @@ export class ToolOp<
    * Called when a lifecycle step threw, before the toolstack drops this op and
    * restores the branch it replaced. Reverse a partial effect here if reversing is
    * safe — the stack never calls `undo` on its own, because whether that is correct
-   * depends on the op and on which step failed. A throw from here is reported and
+   * depends on the op and on which step failed. A gesture's `reexec` and `finish` are the
+   * exceptions: the stack cancels the gesture, which undoes the op. A throw from here is reported and
    * discarded, so the original error still reaches the caller.
    */
   onExecError(_ctx: CTX, _error: unknown, _phase: ToolExecPhase): void | Promise<void> {}
@@ -954,6 +967,23 @@ export class ToolOp<
   execPre(_ctx: CTX): void | Promise<void> {}
 
   exec(_ctx: CTX): void | Promise<void> {}
+
+  /** The class of the handler to start this op with, or undefined for an op that runs at once. */
+  handlerClass(): ToolHandlerClass | undefined {
+    return (this.constructor as unknown as IToolOpConstructor).tooldef().modal;
+  }
+
+  /**
+   * Makes the model match the inputs as they are now, when a gesture may have applied earlier
+   * values of them. Override it where running `exec` again would not do that, so that the gesture
+   * leaves what one `exec` over the final inputs would.
+   */
+  reexec(ctx: CTX): void | Promise<void> {
+    return this.exec(ctx);
+  }
+
+  /** Completes or cleans up the op as its gesture ends, before a cancelled one is undone. */
+  finish?(ctx: CTX, cancelled: boolean): void | Promise<void>;
 
   execPost(_ctx: CTX): void | Promise<void> {}
 

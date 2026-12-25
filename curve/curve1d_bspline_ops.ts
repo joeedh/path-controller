@@ -437,17 +437,17 @@ export class BSplineTransformOp<CTX extends ContextLike> extends ToolOp<
     return curve1d;
   }
 
-  finish(cancel = false) {
+  endDrag(cancel = false) {
     this.modalEnd(cancel);
   }
 
   on_pointerup(_e: PointerEvent) {
-    this.finish();
+    this.endDrag();
   }
 
   /** The browser took the pointer away, so the drag ends as Escape ends it (J92). */
   on_pointercancel(_e: PointerEvent) {
-    this.finish(true);
+    this.endDrag(true);
   }
 
   /** The curve the datapath names, while it is still the one the gesture started on. */
@@ -545,7 +545,7 @@ export class BSplineTransformOp<CTX extends ContextLike> extends ToolOp<
   }
 
   on_pointerdown(_e: unknown) {
-    this.finish();
+    this.endDrag();
   }
 
   exec(ctx: CTX) {
