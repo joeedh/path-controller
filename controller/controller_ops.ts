@@ -38,6 +38,7 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
   propType: string;
   _undo: Record<string, unknown> | undefined;
   id: unknown;
+  /** The locked context `undoPre` was given, which every later step uses. */
   __ctx?: CTX;
 
   constructor() {
@@ -209,7 +210,7 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
   }
 
   foldFrom(next: this, ctx: CTX): void | Promise<void> {
-    //use saved ctx we got from modal start
+    // the stack passes a fold an unlocked context
     const opCtx = this.__ctx ?? ctx;
 
     const apply = () => {
@@ -262,11 +263,11 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
   }
 
   undoPre(ctx: CTX) {
+    ctx = this.__ctx ??= ctx;
+
     if (this.inputs.fullSaveUndo.getValue()) {
       return super.undoPre(ctx);
     }
-
-    if (this.__ctx) ctx = this.__ctx;
 
     this._undo = {};
 
@@ -345,10 +346,7 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
   }
 
   exec(ctx: CTX): void {
-    //use saved ctx we got from modal start
-    if (this.__ctx) {
-      ctx = this.__ctx;
-    }
+    ctx = this.__ctx ?? ctx;
 
     const path = this.inputs.dataPath.getValue() as string;
     const massSetPath = (this.inputs.massSetPath.getValue() as string).trim();
@@ -371,36 +369,12 @@ export class DataPathSetOp<CTX extends ContextLike = ContextLike> extends ToolOp
     }
   }
 
-  modalStart(ctx: CTX) {
-    if (ctx.toLocked === undefined) {
-      console.warn(
-        "Warning: no toLocked in context class, this may lead to subtle undo behaviours"
-      );
-      console.warn(
-        "  (ctx locking creates a copy with values of the context at the time it as locked)"
-      );
-    }
-    this.__ctx = (ctx.toLocked ? ctx.toLocked() : ctx) as typeof this.__ctx;
-
-    //save full, modal ctx
-    const result = super.modalStart(this.__ctx!);
-
-    try {
-      this.exec(this.__ctx!);
-    } finally {
-      this.modalEnd(false);
-    }
-
-    return result;
-  }
-
   static tooldef() {
     return {
       uiname  : "Property Set",
       toolpath: "app.prop_set",
       icon    : -1,
       flag    : ToolFlags.PRIVATE,
-      is_modal: true,
       inputs: {
         dataPath    : new StringProperty(),
         massSetPath : new StringProperty(),
