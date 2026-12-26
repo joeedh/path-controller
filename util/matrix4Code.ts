@@ -68,7 +68,7 @@ export class Matrix4 {
 static STRUCT = nstructjs.inlineRegister(this, \`
     mat4 {
       mat      : array(float) | this.getAsArray();
-      isPersp  : int          | this.isPersp;
+      isPersp  : bool         | this.isPersp;
     }
   \`)
   static setUniformArray?: number[];
