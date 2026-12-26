@@ -72,6 +72,8 @@ export class Gesture implements NonNullable<AnyToolHandler["_link"]> {
   /** The re-run that has not finished. */
   private _rerun: Promise<void> | undefined;
   private _failure: { error: unknown } | undefined;
+  /** What an async re-run threw that `start` asked for. */
+  private _startFailure: { error: unknown } | undefined;
   private _failedIn: ToolExecPhase = "reexec";
   /** For a macro that has ended, whether any member ran. */
   private _kept: boolean | undefined;
@@ -117,11 +119,15 @@ export class Gesture implements NonNullable<AnyToolHandler["_link"]> {
     this._stack.opened(this);
 
     await handler.start(this._ctx, how);
-    // the re-runs of an async `reexec` that `start` asked for
-    while (this._rerun) {
+    // the re-runs of an async `reexec` that `start` asked for, which may have ended meanwhile
+    while (this._rerun || this._due || this._startFailure) {
       await this._rerun;
-      if (this._due && !handler.cancelled) {
-        this._due = false;
+      if (this._startFailure) {
+        throw this._startFailure.error;
+      }
+      const due = this._due;
+      this._due = false;
+      if (due && !handler.cancelled) {
         this._track(this._reexec());
       }
     }
@@ -216,7 +222,9 @@ export class Gesture implements NonNullable<AnyToolHandler["_link"]> {
       if (this._rerun) {
         this._due = true;
       } else {
-        this._track(this._reexec());
+        const rerun = this._reexec();
+        this._track(rerun);
+        rerun?.catch((error: unknown) => (this._startFailure = { error }));
       }
       return;
     }
