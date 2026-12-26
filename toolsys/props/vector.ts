@@ -193,6 +193,12 @@ toolprop.QuatProperty {
     this.data = new Quat(value as number[] | undefined);
   }
 
+  loadSTRUCT(reader: StructReader<this>): void {
+    super.loadSTRUCT(reader);
+    // the script's `vec4` reads as a Vector4
+    this.data = new Quat(this.data);
+  }
+
   /** Leaves out a range that limits nothing, as it always has. */
   toJSON(): JSONAny {
     const json = super.toJSON();
