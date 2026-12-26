@@ -60,11 +60,11 @@ export class EnumKeyPair {
     reader(this);
 
     if (this.val_is_int) {
-      this.val = parseInt(this.val as string);
+      this.val = Number(this.val);
     }
 
     if (this.key_is_int) {
-      this.key = parseInt(this.key as string);
+      this.key = Number(this.key);
     }
   }
 }
@@ -275,7 +275,7 @@ abstract class ItemProperty<
     });
 
     if (takeField(this, "data_is_int")) {
-      this.data = parseInt(this.data as string) as VALUE;
+      this.data = Number(this.data) as VALUE;
     } else if (this.data in this.enum.keys) {
       this.data = this.enum.keys[this.data] as VALUE;
     }
