@@ -278,6 +278,9 @@ abstract class ItemProperty<
       this.data = Number(this.data) as VALUE;
     } else if (this.data in this.enum.keys) {
       this.data = this.enum.keys[this.data] as VALUE;
+    } else if (this.data === "undefined" && !(this.data in this.enum.values)) {
+      // the script writes the value as text, also when there is none
+      this.data = undefined as unknown as VALUE;
     }
   }
 }
