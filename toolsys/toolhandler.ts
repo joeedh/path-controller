@@ -15,7 +15,7 @@ export interface GestureStart {
 /** How a gesture ended. */
 export interface GestureResult {
   cancelled: boolean;
-  /** What a step of the gesture threw, which cancelled it. */
+  /** What a step of the gesture threw. It cancelled the gesture, unless members of a macro ran. */
   error?: unknown;
 }
 
@@ -150,8 +150,7 @@ export class ToolHandler<
     }
 
     const [own, ...rest] = how.pointers ?? (how.event ? [how.event] : []);
-    this.ctx = ctx;
-    this._running = true;
+    this._begin(ctx);
     this.extraPointerIds = rest.map((p) => p.pointerId);
 
     const elem = how.elem ?? ctx.screen;
@@ -181,12 +180,9 @@ export class ToolHandler<
 
   /** Ends the gesture and gives the input back at once. Does nothing the second time. */
   end(cancelled = false) {
-    if (this._ended) {
+    if (!this._endAs(cancelled)) {
       return;
     }
-    this._ended = true;
-    this._cancelled = cancelled;
-    this._giveBack();
 
     if (this._link) {
       this._link.end();
@@ -209,6 +205,23 @@ export class ToolHandler<
   /** Called when the browser cancels the pointer and there is no `on_pointercancel`. */
   on_cancel(_e?: Event) {
     this.end(true);
+  }
+
+  /** Marks the gesture as running. */
+  _begin(ctx: CTX) {
+    this.ctx = ctx;
+    this._running = true;
+  }
+
+  /** Marks the gesture as ended and gives the input back. False if it had ended already. */
+  _endAs(cancelled: boolean): boolean {
+    if (this._ended) {
+      return false;
+    }
+    this._ended = true;
+    this._cancelled = cancelled;
+    this._giveBack();
+    return true;
   }
 
   /** Notes that a step of the gesture threw, which cancels it. Called by the toolstack. */

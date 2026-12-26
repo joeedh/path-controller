@@ -3,7 +3,7 @@
 import type { ContextLike, ToolOpAny } from "../controller/controller_abstract";
 import { ToolHandler, type AnyToolHandler, type GestureStart } from "./toolhandler";
 import { UndoFlags, type ToolExecPhase } from "./toolop";
-import { toolEnd, toolHoldsInput, toolStage, toolThrew } from "./activity";
+import { activityOn, toolBegin, toolEnd, toolHoldsInput, toolStage, toolThrew } from "./activity";
 
 /** What `execTool` takes beside the op and the press. */
 export interface ToolStartOptions {
@@ -23,12 +23,22 @@ export interface GestureStack {
   protect(label: string, cb: () => Promise<void>, changes?: boolean): Promise<void>;
   /** Whether `op` is the entry the next undo would undo. */
   isHead(op: ToolOpAny): boolean;
+  /** Whether the gesture of `op` is running, which a reset of the stack ends. */
+  isOpen(op: ToolOpAny): boolean;
   /** Drops `op` from the head and puts `branch` back as the redo entries. */
   drop(branch: readonly ToolOpAny[]): void;
   report(op: ToolOpAny, ctx: ContextLike, error: unknown, phase: ToolExecPhase): Promise<void>;
   touch(): void;
   opened(gesture: Gesture): void;
   closed(gesture: Gesture): void;
+}
+
+/** How the gesture of a macro's member ended. */
+export interface MemberEnd {
+  cancelled: boolean;
+  /** Whether the macro's undo has to cover the member. */
+  ran: boolean;
+  failure?: { error: unknown };
 }
 
 /**
@@ -62,11 +72,17 @@ export class Gesture implements NonNullable<AnyToolHandler["_link"]> {
   /** The re-run that has not finished. */
   private _rerun: Promise<void> | undefined;
   private _failure: { error: unknown } | undefined;
+  private _failedIn: ToolExecPhase = "reexec";
+  /** For a macro that has ended, whether any member ran. */
+  private _kept: boolean | undefined;
+  /** True for a cancelled op that was not undone. */
+  private _left = false;
   private _closed = false;
 
   /**
    * @param branch the redo entries the op's push displaced
    * @param activityId the op's id while tool activity is tracked, or 0
+   * @param then for a member of a macro, what runs after its ending steps, under the same lock
    */
   constructor(
     readonly op: ToolOpAny,
@@ -74,9 +90,20 @@ export class Gesture implements NonNullable<AnyToolHandler["_link"]> {
     private readonly _stack: GestureStack,
     private readonly _ctx: ContextLike,
     private readonly _branch: readonly ToolOpAny[],
-    private readonly _activityId: number
+    private readonly _activityId: number,
+    private readonly _then?: (end: MemberEnd) => Promise<void>
   ) {
     this._pushed = !(op.undoflag & UndoFlags.NO_UNDO);
+  }
+
+  /** True once the last ending step has run. */
+  get closed(): boolean {
+    return this._closed;
+  }
+
+  /** Whether the next undo would undo this op. One with no undo has only to be running still. */
+  isHead(): boolean {
+    return this._pushed ? this._stack.isHead(this.op) : this._stack.isOpen(this.op);
   }
 
   /** Starts the handler, under the lock the caller holds. A throw is left for `abandon`. */
@@ -100,6 +127,64 @@ export class Gesture implements NonNullable<AnyToolHandler["_link"]> {
     }
     this._starting = false;
     this.declined = !handler.running && !this._closed;
+  }
+
+  /**
+   * Starts the gesture of `op`, a member of the macro this gesture runs, under the lock the caller
+   * holds. Answers whether it started. The member hears every pointer, since the press may have
+   * lifted while an earlier member ran. The macro is the entry on the stack.
+   */
+  async startMember(
+    op: ToolOpAny,
+    handler: AnyToolHandler,
+    then: (end: MemberEnd) => Promise<void>
+  ): Promise<boolean> {
+    const id = activityOn ? toolBegin("exec", op, this.op, "running") : 0;
+    const ctx = this.op.execCtx ?? this._ctx;
+    // a macro inside this one hands its members the same locked context
+    op.execCtx = ctx;
+    try {
+      await op.undoPre(ctx);
+    } catch (error) {
+      if (id) {
+        toolThrew(id, error);
+      }
+      throw error;
+    }
+
+    const stack = { ...this._stack, isHead: () => this.isHead(), drop() {} };
+    const member = new Gesture(op, handler, stack, this._ctx, [], id, then);
+    try {
+      await member.start({});
+    } catch (error) {
+      if (!member.closed) {
+        member.giveBack();
+        await stack.report(op, this._ctx, error, "modalStart");
+        member.abandon({ error });
+      }
+      throw error;
+    }
+    if (member.declined) {
+      member.abandon();
+    }
+    this._stack.touch();
+    return !member.declined;
+  }
+
+  /**
+   * Ends the gesture of a macro, under the lock the caller holds.
+   * @param kept whether any member ran, so that the macro stays on the stack
+   * @param failure what a member threw
+   */
+  async endHeld(kept: boolean, failure?: { error: unknown }) {
+    if (this._closed) {
+      return;
+    }
+    this._applied = this._kept = kept;
+    this._failure = failure;
+    this._failedIn = this._starting ? "modalStart" : "exec";
+    await drive(this._endSteps());
+    this._settle();
   }
 
   /** Takes the input back from a handler whose start threw. */
@@ -172,7 +257,7 @@ export class Gesture implements NonNullable<AnyToolHandler["_link"]> {
     }
 
     // nothing to undo and nothing running, so a preview need not wait for the commit it queued
-    if (!this._pushed && !this._due && !this._rerun) {
+    if (!this._pushed && !this._due && !this._rerun && !this._then) {
       const steps = drive(this._endSteps());
       if (steps) {
         void steps.then(() => this._settle());
@@ -258,8 +343,10 @@ export class Gesture implements NonNullable<AnyToolHandler["_link"]> {
     try {
       if (this._failure) {
         // a re-run threw after `end(false)` was called as well
-        handler._fail();
-        yield this._reportError(this._failure.error, "reexec");
+        if (!this._kept) {
+          handler._fail();
+        }
+        yield this._reportError(this._failure.error, this._failedIn);
       }
       if (!handler.cancelled) {
         yield* this._commitSteps();
@@ -267,7 +354,10 @@ export class Gesture implements NonNullable<AnyToolHandler["_link"]> {
       if (handler.cancelled) {
         yield* this._cancelSteps();
       } else {
-        op.saveDefaultInputs();
+        // a member's inputs are saved as the macro's
+        if (!this._then && !this._failure) {
+          op.saveDefaultInputs();
+        }
         // cached while the op was still small; the next ask measures it
         op.__memsize = undefined;
         this._report();
@@ -281,6 +371,13 @@ export class Gesture implements NonNullable<AnyToolHandler["_link"]> {
       this._report();
     }
     this._close();
+
+    if (this._then) {
+      this._settle();
+      const { cancelled } = handler;
+      const ran = cancelled ? this._left : (this._kept ?? true);
+      yield this._then({ cancelled, ran, failure: this._failure });
+    }
   }
 
   private *_commitSteps(): Generator<unknown, void, void> {
@@ -294,7 +391,7 @@ export class Gesture implements NonNullable<AnyToolHandler["_link"]> {
       yield this.op.finish?.(this._ctx, false);
     } catch (error) {
       console.error(error);
-      this._failure = { error };
+      this._failure ??= { error };
       this.handler._fail();
       yield this._reportError(error, phase);
     }
@@ -318,6 +415,7 @@ export class Gesture implements NonNullable<AnyToolHandler["_link"]> {
     // something pushed since then sits on top; undoing it would undo the wrong op
     if (!this._stack.isHead(op)) {
       console.warn("cancel: the op is no longer at the head of the stack", op);
+      this._left = true;
       return;
     }
     try {
@@ -326,6 +424,7 @@ export class Gesture implements NonNullable<AnyToolHandler["_link"]> {
       // the entry stays, since the op is still applied
       console.error(error);
       this._failure ??= { error };
+      this._left = true;
       yield this._reportError(error, "undo");
       return;
     }

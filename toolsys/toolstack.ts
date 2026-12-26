@@ -23,6 +23,7 @@ import {
   type ToolStartOptions,
 } from "./gesture";
 import type { AnyToolHandler } from "./toolhandler";
+import { ToolMacro } from "./toolmacro";
 import {
   keepModalPointers,
   releasePointers,
@@ -111,7 +112,8 @@ export class ToolStack<
 
   /**
    * Called once for each `onGestureStart`, after the gesture's last step, which for a cancelled
-   * one is the undo. A gesture that threw or declined to start counts as cancelled.
+   * one is the undo. A gesture that threw or declined to start counts as cancelled, but not a
+   * macro that keeps the members that ran.
    */
   onGestureEnd(_op: ToolOpAny, _handler: AnyToolHandler, _cancelled: boolean): void {}
 
@@ -321,6 +323,7 @@ export class ToolStack<
       claim  : (label) => this._claim(label),
       protect: (label, cb, changes) => this.protect(label, cb, changes),
       isHead : (op) => this[this.cur] === op,
+      isOpen : (op) => this.gestureOf(op) !== undefined,
       drop   : (branch) => this._dropHead(branch),
       report: (op, ctx, error, phase) => this._reportExecError(op, ctx as ContextCls, error, phase),
       touch  : () => this.touch(),
@@ -603,6 +606,9 @@ export class ToolStack<
 
     this._preflight(ctx as ContextCls, toolop, "exec");
     const handler = handlerFor(toolop, options);
+    if (toolop instanceof ToolMacro) {
+      toolop._ran = undefined; // counted when it last ran
+    }
     if (this.enforceMemLimit) {
       this.limitMemory(this.memLimit, ctx as ContextCls);
     }
@@ -645,8 +651,10 @@ export class ToolStack<
         try {
           await gesture.start({ event, pointers: options?.pointers });
         } catch (error) {
-          gesture.giveBack();
-          await this._reportExecError(toolop, tctx as ContextCls, error, "modalStart");
+          if (!gesture.closed) {
+            gesture.giveBack();
+            await this._reportExecError(toolop, tctx as ContextCls, error, "modalStart");
+          }
           throw error;
         }
         if (gesture.declined) {
@@ -731,8 +739,11 @@ export class ToolStack<
         toolop.saveDefaultInputs();
       }
     } catch (error) {
-      this._rollbackPush(pushed);
-      gesture?.abandon({ error });
+      // a macro has ended by now, and stays on the stack if any member ran
+      if (!gesture?.closed) {
+        this._rollbackPush(pushed);
+        gesture?.abandon({ error });
+      }
       throw error;
     }
   }

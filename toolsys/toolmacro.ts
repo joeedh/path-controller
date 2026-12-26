@@ -7,6 +7,8 @@ import { CanRunResult, IToolOpConstructor, ResolvedToolDef, ToolDef, ToolOp } fr
 import { ContextLike, ToolOpAny } from "../controller/controller_abstract";
 import { defaultRegistry, defaultsFor, registryOf } from "./toolregistry";
 import { activityOn, toolBegin, toolEnd, toolThrew } from "./activity";
+import { MacroHandler } from "./macrohandler";
+import type { ToolHandlerClass } from "./toolhandler";
 
 /** The default registry's generated macro classes, by identity. */
 export const MacroClasses: Record<string, MacroClassType> = defaultRegistry.macros;
@@ -142,18 +144,18 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
   static _IsToolMacro = true;
 
   tools: ToolOp[];
-  curtool: number;
-  has_modal: boolean;
   connects: ConnectCB[];
   connectLinks: MacroLink[];
+  /** How many members ran, counted when the macro has a gesture. Not saved. */
+  _ran: number | undefined;
+  /** The member whose gesture is running, which an undo during it covers. */
+  _active: ToolOpAny | undefined;
   private _macro_class: MacroClassType | undefined;
 
   constructor() {
     super();
 
     this.tools = [];
-    this.curtool = 0;
-    this.has_modal = false;
     this.connects = [];
     this.connectLinks = [];
 
@@ -190,6 +192,37 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
     }
 
     return firstRefusal(answers as CanRunResult[]);
+  }
+
+  /**
+   * The members that ran, which are the ones that undo, redo and a rerun cover. All of them for a
+   * macro with no gesture, or one that has not run or was loaded from a file.
+   */
+  get ranTools(): ToolOp[] {
+    return this._ran === undefined ? this.tools : this.tools.slice(0, this._ran);
+  }
+
+  /** Whether some member did not run, in this macro or in one inside it. */
+  get endedEarly(): boolean {
+    return (
+      this.ranTools.length < this.tools.length ||
+      this.tools.some((tool) => tool instanceof ToolMacro && tool.endedEarly)
+    );
+  }
+
+  /** Whether `prop` is an input of a member that did not run, which a rerun would not read. */
+  isUnusedInput(prop: ToolPropertyBase): boolean {
+    const ran = this.ranTools.length;
+    return this.tools.some((tool, i) =>
+      i < ran
+        ? tool instanceof ToolMacro && tool.isUnusedInput(prop)
+        : Object.values(tool.inputs).includes(prop)
+    );
+  }
+
+  /** A macro runs a gesture when any member does. */
+  override handlerClass(): ToolHandlerClass | undefined {
+    return this.tools.some((tool) => tool.handlerClass()) ? MacroHandler : undefined;
   }
 
   _getTypeClass(): MacroClassType {
@@ -239,15 +272,12 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
 
     let name = "Macro(";
     let i = 0;
-    let is_modal: boolean | undefined;
 
     for (const tool of this.tools) {
       const def = (tool.constructor as unknown as IToolOpConstructor).tooldef();
 
       if (i > 0) {
         name += ", ";
-      } else {
-        is_modal = def.is_modal;
       }
 
       if (def.uiname) {
@@ -274,7 +304,7 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
       toolpath: key,
       inputs,
       outputs: {},
-      is_modal,
+      modal  : this.handlerClass(),
     };
 
     const cls = this._macro_class;
@@ -316,7 +346,7 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
     for (const k in inputs) {
       const prop = inputs[k];
 
-      if (prop.access.saveLastValue) {
+      if (prop.access.saveLastValue && !this.isUnusedInput(prop)) {
         const cls = this._getTypeClass();
         defaultsFor(cls).set(cls, k, prop);
       }
@@ -411,11 +441,10 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
   }
 
   add(tool: ToolOpAny): this {
-    if (tool.handlerClass()) {
-      throw new Error(`a macro cannot run the gesture of ${tool.constructor.name} yet`);
-    }
     if (tool.is_modal) {
-      this.is_modal = true;
+      throw new Error(
+        `${tool.constructor.name} sets is_modal; a macro runs the gesture of a tool with a handler`
+      );
     }
 
     const toolInputs = tool.inputs as any;
@@ -453,84 +482,12 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
     }
   }
 
-  /** Note: resolves when the modalEnd is called */
-  override async modalStart(ctx: ModalCTX): Promise<unknown> {
-    //macros obviously can't call loadDefaults in the constructor
-    //like normal tool ops can.
-    this.loadDefaults(false);
-
-    this._promise = new Promise((accept: Function, reject: Function) => {
-      this._accept = accept as (ctx: unknown, wasCancelled: boolean) => void;
-      this._reject = reject as (reason?: unknown) => void;
-    });
-
-    this.curtool = 0;
-
-    let i: number;
-
-    for (i = 0; i < this.tools.length; i++) {
-      if (this.tools[i].is_modal) break;
-
-      if (activityOn) {
-        await this._runTrackedChild(this.tools[i], ctx);
-        continue;
-      }
-      await asyncCheck(this.tools[i].undoPre(ctx));
-      await asyncCheck(this.tools[i].execPre(ctx));
-      await asyncCheck(this.tools[i].exec(ctx));
-      await asyncCheck(this.tools[i].execPost(ctx));
-      this._do_connections(this.tools[i]);
-    }
-
-    const on_modal_end = async () => {
-      this._do_connections(this.tools[this.curtool]);
-      this.curtool++;
-
-      while (this.curtool < this.tools.length && !this.tools[this.curtool].is_modal) {
-        if (activityOn) {
-          await this._runTrackedChild(this.tools[this.curtool], ctx);
-        } else {
-          await asyncCheck(this.tools[this.curtool].undoPre(ctx));
-          await asyncCheck(this.tools[this.curtool].execPre(ctx));
-          await asyncCheck(this.tools[this.curtool].exec(ctx));
-          await asyncCheck(this.tools[this.curtool].execPost(ctx));
-          this._do_connections(this.tools[this.curtool]);
-        }
-
-        this.curtool++;
-      }
-
-      if (this.curtool < this.tools.length) {
-        if (activityOn) {
-          await this._startTrackedModalChild(this.tools[this.curtool], ctx, on_modal_end);
-          return;
-        }
-        await asyncCheck(this.tools[this.curtool].undoPre(ctx));
-        this.tools[this.curtool].modalStart(ctx).then(on_modal_end);
-      } else {
-        this._accept!(this, false);
-      }
-    };
-
-    if (i < this.tools.length) {
-      this.curtool = i;
-      if (activityOn) {
-        await this._startTrackedModalChild(this.tools[this.curtool], ctx, on_modal_end);
-      } else {
-        await asyncCheck(this.tools[this.curtool].undoPre(ctx));
-        this.tools[this.curtool].modalStart(ctx).then(on_modal_end);
-      }
-    }
-
-    return await this._promise;
-  }
-
   override loadDefaults(force: boolean = true): this {
     return super.loadDefaults(force);
   }
 
   override historyPreflight(ctx: CTX, action: "exec" | "fold" | "undo" | "redo" | "rerun") {
-    for (const tool of this.tools) {
+    for (const tool of action === "exec" ? this.tools : this.ranTools) {
       const refusal = tool.historyPreflight(tool.execCtx ?? ctx, action);
       if (refusal) return refusal;
     }
@@ -544,69 +501,42 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
 
     this.loadDefaults(false);
 
-    for (let i = 0; i < this.tools.length; i++) {
+    for (const tool of this.ranTools) {
       if (activityOn) {
-        await this._runTrackedChild(this.tools[i], ctx);
-        continue;
+        await this._runMember(tool, ctx);
+      } else {
+        await asyncCheck(tool.undoPre(ctx));
+        await asyncCheck(tool.execPre(ctx));
+        await asyncCheck(tool.exec(ctx));
+        await asyncCheck(tool.execPost(ctx));
       }
-      await asyncCheck(this.tools[i].undoPre(ctx));
-      await asyncCheck(this.tools[i].execPre(ctx));
-      await asyncCheck(this.tools[i].exec(ctx));
-      await asyncCheck(this.tools[i].execPost(ctx));
-      this._do_connections(this.tools[i]);
+      this._do_connections(tool);
     }
   }
 
-  /** Runs one tool of the macro as `exec` does, reported as a tool inside it. Tracking only. */
-  private async _runTrackedChild(tool: ToolOpAny, ctx: CTX): Promise<void> {
-    const id = toolBegin("exec", tool, this, "running");
+  /** Runs one member with no gesture, reported as a tool inside the macro. */
+  async _runMember(tool: ToolOpAny, ctx: CTX): Promise<void> {
+    const id = activityOn ? toolBegin("exec", tool, this, "running", true) : 0;
     try {
       await asyncCheck(tool.undoPre(ctx));
       await asyncCheck(tool.execPre(ctx));
       await asyncCheck(tool.exec(ctx));
       await asyncCheck(tool.execPost(ctx));
     } catch (error) {
-      toolThrew(id, error);
+      if (id) {
+        toolThrew(id, error);
+      }
       throw error;
     }
-    toolEnd(id, "ran");
-    this._do_connections(tool);
-  }
-
-  /**
-   * Starts a modal tool of the macro as `modalStart` does, reported as a tool inside it that ends
-   * when its own modal promise settles, or as thrown if its `undoPre` or `modalStart` throws.
-   * Tracking only.
-   */
-  private async _startTrackedModalChild(
-    tool: ToolOpAny,
-    ctx: ModalCTX,
-    then: () => Promise<void>
-  ): Promise<void> {
-    const id = toolBegin("exec", tool, this, "modal");
-    try {
-      await asyncCheck(tool.undoPre(ctx));
-      // a rejection is passed on unhandled, as the untracked `.then(then)` leaves it
-      tool.modalStart(ctx).then(
-        () => {
-          toolEnd(id, "ran");
-          return then();
-        },
-        (error: unknown) => {
-          toolThrew(id, error);
-          throw error;
-        }
-      );
-    } catch (error) {
-      toolThrew(id, error);
-      throw error;
+    if (id) {
+      toolEnd(id, "ran");
     }
   }
 
   override calcUndoMem(_ctx: CTX): number {
     let tot = 0;
 
-    for (const tool of this.tools) {
+    for (const tool of this.ranTools) {
       tot += tool.calcUndoMem(_ctx);
     }
 
@@ -616,7 +546,7 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
   override calcMemSize(ctx: CTX): number {
     let tot = 0;
 
-    for (const tool of this.tools) {
+    for (const tool of this.ranTools) {
       tot += tool.calcMemSize(ctx);
     }
 
@@ -624,12 +554,13 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
   }
 
   override undoPre(): void {
-    return; //undoPre is handled in exec() or modalStart()
+    return; //undoPre is handled in exec() or by MacroHandler
   }
 
   override async undo(ctx: CTX): Promise<void> {
-    for (let i = this.tools.length - 1; i >= 0; i--) {
-      await asyncCheck(this.tools[i].undo(ctx));
+    const ran = this._active ? [...this.ranTools, this._active] : [...this.ranTools];
+    for (const tool of ran.reverse()) {
+      await asyncCheck(tool.undo(ctx));
     }
   }
 }
