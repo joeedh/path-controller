@@ -89,12 +89,19 @@ export function takeField(prop: object, name: string): unknown {
   return value;
 }
 
+/** A bound of an open range as it was saved. The binary form of a file keeps only 32 bits of it. */
+const savedBound = (bound: number) =>
+  Math.abs(bound) === Math.fround(1e17) ? Math.sign(bound) * 1e17 : bound;
+
 /** Moves the fields that the reader left on a property into its categories. */
 export function takeSavedFields(prop: object): void {
   const { numeric, integer, units } = owner(prop);
 
   for (const name of NUMERIC_FIELDS) {
     let value = takeField(prop, name);
+    if ((name === "range" || name === "uiRange") && Array.isArray(value)) {
+      value = value.map(savedBound);
+    }
     if (name === "uiRange" && Array.isArray(value) && value[0] === -1e17 && value[1] === 1e17) {
       value = undefined;
     } else if (value === undefined) {
