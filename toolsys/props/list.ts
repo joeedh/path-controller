@@ -17,7 +17,7 @@ export class ListProperty<ToolPropType extends ToolPropertyBase = ToolPropertyBa
     this,
     `
 toolprop.ListProperty {
-  prop  : abstract(ToolProperty) | this.elements.template;
+  prop  : optional(abstract(ToolProperty)) | this.elements.template;
   value : array(abstract(ToolProperty));
 }`
   );

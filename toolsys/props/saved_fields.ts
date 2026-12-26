@@ -1,73 +1,91 @@
+import * as nstructjs from "../../util/nstructjs";
 import type { JSONAny } from "../../controller";
 import { FLAG_BITS } from "./flag_bits";
-import type { Enum } from "./items";
-import type { Integer, Numeric, UnitSpec } from "./numeric";
+import type { Enum, StringSet, StringSetDefinition } from "./items";
+import type { EnumKeyPair } from "./key_pair";
+import type { Integer, Numeric, UnitSpec, Vector } from "./numeric";
 import type { Text } from "./text";
-import { savedTypeId } from "./type_ids";
 
-// A file holds a property's fields side by side, as it did when they were fields of the property
-// class. This module moves them between that form and the categories.
+// Files from before version 3 hold every field of a property side by side, as they were when they
+// were fields of the property class. This module puts those into the categories. `toJSON` still
+// has some of the same fields.
 
-/** The categories of a property that this module knows. */
+/** The parts of a property that this module knows. */
 interface Owner {
+  flag: number;
   numeric?: Numeric;
   integer?: Integer;
+  vector?: Vector;
   units?: UnitSpec;
   text?: Text;
   enum?: Enum;
+  stringSet?: StringSet;
 }
 
 const owner = (prop: object) => prop as Owner;
 
-/**
- * What every property writes for these fields, whether or not it is a number. The values are for
- * a property without the category that has the field.
- */
-const WITHOUT_CATEGORY = {
-  type          : 0,
-  subtype       : 0,
-  baseUnit      : "undefined",
-  displayUnit   : "undefined",
-  range         : [-1e17, 1e17],
-  uiRange       : [-1e17, 1e17],
-  stepIsRelative: false,
-  step          : 0.05,
-  expRate       : 1.33,
-  radix         : 10,
-  decimalPlaces : 4,
-};
-
-type SavedField = keyof typeof WITHOUT_CATEGORY;
-
-/** The one subtype a file can hold, which is a bit of the saved number. */
+/** The one subtype there is, which is a bit of the number. */
 const COLOR_SUBTYPE = 1;
 
-/** The value of a field as a file holds it. The STRUCT scripts write through this. */
-export function savedField(prop: object, name: SavedField): unknown {
-  const { numeric, integer, units } = owner(prop);
-  let value: unknown;
+/** The number that `toJSON` has for the dimension of a property. */
+export const savedSubtype = (prop: object): number | undefined =>
+  owner(prop).units?.dimension === "color" ? COLOR_SUBTYPE : undefined;
 
-  switch (name) {
-    case "type":
-      value = savedTypeId((prop as { type: string }).type);
-      break;
-    case "subtype":
-      value = units?.dimension === "color" ? COLOR_SUBTYPE : 0;
-      break;
-    case "baseUnit":
-      value = units?.base;
-      break;
-    case "displayUnit":
-      value = units?.display;
-      break;
-    case "radix":
-      value = integer?.radix;
-      break;
-    default:
-      value = numeric?.[name];
+/** Sets the dimension of `prop` from the `subtype` that an old file or a `toJSON` object has. */
+export function loadSubtype(prop: object, subtype: unknown): void {
+  const isColor = ((subtype as number) & COLOR_SUBTYPE) !== 0;
+  owner(prop).units?.load({ dimension: isColor ? "color" : undefined });
+}
+
+/** Removes a field that the reader put on an object, and answers its value. */
+export function takeField(target: object, name: string): unknown {
+  const fields = target as Record<string, unknown>;
+  const value = fields[name];
+  delete fields[name];
+  return value;
+}
+
+/** What each property of an old file has, whether or not it is a number. */
+const FLAT_FIELDS = [
+  "type",
+  "flag",
+  "subtype",
+  "baseUnit",
+  "displayUnit",
+  "range",
+  "uiRange",
+  "stepIsRelative",
+  "step",
+  "expRate",
+  "radix",
+  "decimalPlaces",
+] as const;
+
+/** What a property has besides, by the key of a category it has. */
+const FLAT_CATEGORY_FIELDS: { [K in keyof Owner]?: readonly string[] } = {
+  numeric  : ["slideSpeed", "sliderDisplayExp", "decimalPlacesSet"],
+  vector   : ["hasUniformSlider", "descriptions", "iconmap"],
+  text     : ["multiLineIdleTimeout", "multiLine", "richTextFormat"],
+  stringSet: ["values"],
+  enum: ["_keys", "_values", "_ui_value_names", "_iconmap", "_iconmap2", "_descriptions", "_given"],
+};
+
+/**
+ * Removes the old fields from `record`, except those that the script of the property's class has
+ * as fields of its own.
+ */
+export function removeFlat(prop: object, record: Record<string, unknown>): void {
+  const { structName } = prop.constructor as nstructjs.StructableClass;
+  const own = new Set(nstructjs.manager.get_struct(structName!).fields.map(({ name }) => name));
+  const besides = Object.entries(FLAT_CATEGORY_FIELDS).flatMap(([key, names]) =>
+    key in prop ? names : []
+  );
+
+  for (const name of [...FLAT_FIELDS, ...besides]) {
+    if (!own.has(name)) {
+      delete record[name];
+    }
   }
-
-  return value ?? WITHOUT_CATEGORY[name];
 }
 
 const NUMERIC_FIELDS = [
@@ -81,24 +99,22 @@ const NUMERIC_FIELDS = [
   "decimalPlaces",
 ] as const;
 
-/** Removes a field that the reader put on the property itself, and answers its value. */
-export function takeField(prop: object, name: string): unknown {
-  const fields = prop as Record<string, unknown>;
-  const value = fields[name];
-  delete fields[name];
-  return value;
-}
-
 /** A bound of an open range as it was saved. The binary form of a file keeps only 32 bits of it. */
 const savedBound = (bound: number) =>
   Math.abs(bound) === Math.fround(1e17) ? Math.sign(bound) * 1e17 : bound;
 
-/** Moves the fields that the reader left on a property into its categories. */
-export function takeSavedFields(prop: object): void {
-  const { numeric, integer, units } = owner(prop);
+/** A map of an old file. A pair in raw JSON has text for a number, and one from the reader has not. */
+const mapOf = <T extends string | number>(pairs: unknown): Record<string, T> =>
+  Object.fromEntries(
+    ((pairs ?? []) as EnumKeyPair[]).map(({ key, val, val_is_int }) => [
+      key,
+      (val_is_int ? Number(val) : val) as T,
+    ])
+  );
 
+function loadFlatNumeric(numeric: Numeric, record: Record<string, unknown>): void {
   for (const name of NUMERIC_FIELDS) {
-    let value = takeField(prop, name);
+    let value = record[name];
     if ((name === "range" || name === "uiRange") && Array.isArray(value)) {
       value = value.map(savedBound);
     }
@@ -107,28 +123,81 @@ export function takeSavedFields(prop: object): void {
     } else if (value === undefined) {
       continue;
     }
-    numeric?.load({ [name]: value });
+    numeric.load({ [name]: value });
   }
+  chooseDecimalPlaces(numeric, record.decimalPlacesSet);
+}
 
-  const radix = takeField(prop, "radix");
-  if (radix !== undefined) {
-    integer?.load({ radix: radix as number });
+function loadFlatEnum(items: Enum, record: Record<string, unknown>): void {
+  items.load({
+    keys        : mapOf(record._keys),
+    values      : mapOf(record._values),
+    uiNames     : mapOf(record._ui_value_names),
+    descriptions: mapOf(record._descriptions),
+    icons       : mapOf(record._iconmap),
+    icons2      : mapOf(record._iconmap2),
+  });
+  if (record._given) {
+    items.load({ given: new Set(record._given as string[]) });
+  } else {
+    items.guessGiven();
+  }
+}
+
+/**
+ * Sets the categories of `prop` from the fields of a file older than version 3. `record` is the raw
+ * JSON, or the property itself when the reader has left the fields on it.
+ */
+export function loadFlat(prop: object, record: Record<string, unknown>): void {
+  const target = owner(prop);
+  const { numeric, integer, vector, units, text, enum: items, stringSet } = target;
+
+  if (record.flag !== undefined) {
+    target.flag = record.flag as number;
+  }
+  if (numeric) {
+    loadFlatNumeric(numeric, record);
+  }
+  if (record.radix !== undefined) {
+    integer?.load({ radix: record.radix as number });
   }
 
   const unit = (name: string) => {
-    const value = takeField(prop, name) as string | undefined;
+    const value = record[name] as string | undefined;
     return value === "undefined" ? undefined : value;
   };
   units?.load({ base: unit("baseUnit"), display: unit("displayUnit") });
-  loadSubtype(prop, takeField(prop, "subtype"));
+  loadSubtype(prop, record.subtype);
 
-  chooseDecimalPlaces(numeric, takeField(prop, "decimalPlacesSet"));
-}
+  if (vector && record.descriptions) {
+    const descriptions = mapOf<string>(record.descriptions);
+    // the old scripts wrote an empty map for none
+    vector.load({ descriptions: Object.keys(descriptions).length ? descriptions : undefined });
+  }
+  if (record.hasUniformSlider !== undefined) {
+    numeric?.ui.load({ uniformSlider: record.hasUniformSlider === true });
+  }
 
-/** Sets the dimension of `prop` from the `subtype` that a file or a JSON object has. */
-export function loadSubtype(prop: object, subtype: unknown): void {
-  const isColor = ((subtype as number) & COLOR_SUBTYPE) !== 0;
-  owner(prop).units?.load({ dimension: isColor ? "color" : undefined });
+  if (text) {
+    // only version 1 has `multiLine`, and its timeout was a default that nobody chose
+    const isVersion1 = "multiLine" in record;
+    text.load({
+      richTextFormat: (record.richTextFormat ?? undefined) as string | undefined,
+      idleTimeout: isVersion1
+        ? undefined
+        : ((record.multiLineIdleTimeout ?? undefined) as number | undefined),
+    });
+    if (record.multiLine) {
+      text.ui.load({ multiline: true });
+    }
+  }
+
+  if (items) {
+    loadFlatEnum(items, record);
+  }
+  if (record.values) {
+    stringSet?.define(record.values as StringSetDefinition);
+  }
 }
 
 /** Leaves the choice as it is when `chosen` is not there, as in a file older than the field. */

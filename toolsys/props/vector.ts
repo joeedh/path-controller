@@ -5,9 +5,8 @@ import type { JSONAny, Vector2Like, Vector3Like, Vector4Like } from "../../contr
 import { ToolPropertyBase, type OptionsOf } from "./base";
 import { Access } from "./access";
 import type { CategoryClass } from "./category";
-import { EnumKeyPair } from "./enum";
 import { Numeric, Quaternion, UnitSpec, Vector } from "./numeric";
-import { addNumberJSON, loadNumberJSON, takeField } from "./saved_fields";
+import { addNumberJSON, loadNumberJSON } from "./saved_fields";
 
 /** What the vector and quaternion properties do alike with their value. */
 abstract class VectorValue<
@@ -47,20 +46,6 @@ abstract class VectorValue<
 const VECTOR_CATEGORIES = [Access, Numeric, Vector, UnitSpec] as const;
 type VectorOptions = OptionsOf<typeof VECTOR_CATEGORIES>;
 
-/** What the scripts of the classes below share. `iconmap` has never held the icons. */
-const NUMBER_SCRIPT = `
-  range            : array(float) | this.numeric.range;
-  expRate          : float | this.numeric.expRate;
-  step             : float | this.numeric.step;
-  slideSpeed       : float | this.numeric.slideSpeed;
-  sliderDisplayExp : float | this.numeric.sliderDisplayExp;
-  decimalPlaces    : int | this.numeric.decimalPlaces;
-  decimalPlacesSet : bool | this.numeric.explicit.has("decimalPlaces");
-  hasUniformSlider : bool | this.numeric.ui.uniformSlider;
-  descriptions     : array(EnumKeyPair) | this._saveMap(this.vector.descriptions);
-  iconmap          : array(EnumKeyPair) | [];
-`;
-
 /** A vector that is not a rotation. */
 abstract class NumberVector<
   T extends Vector2 | Vector3 | Vector4,
@@ -83,22 +68,6 @@ abstract class NumberVector<
     loadNumberJSON(this, obj);
     return this;
   }
-
-  // needed by the STRUCT scripts
-  _saveMap(map: Record<number, string> | undefined): EnumKeyPair[] {
-    return EnumKeyPair.saveMap(map);
-  }
-
-  loadSTRUCT(reader: StructReader<this>): void {
-    super.loadSTRUCT(reader);
-
-    const uniformSlider = takeField(this, "hasUniformSlider") === true;
-    const descriptions = takeField(this, "descriptions") as EnumKeyPair[] | undefined;
-    takeField(this, "iconmap");
-
-    this.numeric.ui.load({ uniformSlider });
-    this.vector.load({ descriptions: EnumKeyPair.loadMap<number, string>(descriptions) });
-  }
 }
 
 export class Vec2Property extends NumberVector<Vector2, "vec2"> {
@@ -106,7 +75,6 @@ export class Vec2Property extends NumberVector<Vector2, "vec2"> {
     this,
     `
 toolprop.Vec2Property {
-  ${NUMBER_SCRIPT}
   data : vec2;
 }`
   );
@@ -124,7 +92,6 @@ export class Vec3Property extends NumberVector<Vector3, "vec3"> {
     this,
     `
 toolprop.Vec3Property {
-  ${NUMBER_SCRIPT}
   data : vec3;
 }`
   );
@@ -147,7 +114,6 @@ export class Vec4Property extends NumberVector<Vector4, "vec4"> {
     this,
     `
 toolprop.Vec4Property {
-  ${NUMBER_SCRIPT}
   data : vec4;
 }`
   );

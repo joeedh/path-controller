@@ -12,84 +12,15 @@ import {
 import { Access } from "./access";
 import type { CategoryClass } from "./category";
 import { Bitfield, Enum, type EnumDefinition, type EnumItemOptions } from "./items";
+import { EnumKeyPair } from "./key_pair";
 import { takeField } from "./saved_fields";
 
-export class EnumKeyPair {
-  static loadMap<
-    KEY extends string | number, //
-    VALUE extends string | number,
-  >(obj: EnumKeyPair[] | undefined): Record<KEY, VALUE> {
-    if (!obj) {
-      return {} as Record<KEY, VALUE>;
-    }
-
-    const ret: Record<KEY, VALUE> = {} as Record<KEY, VALUE>;
-    for (const k of obj) {
-      ret[k.key as KEY] = k.val as VALUE;
-    }
-
-    return ret;
-  }
-
-  static saveMap(obj: Record<string, string | number> | undefined): EnumKeyPair[] {
-    obj = obj === undefined ? {} : obj;
-    const ret: EnumKeyPair[] = [];
-
-    for (const k in obj) {
-      ret.push(new EnumKeyPair(k, obj[k]));
-    }
-
-    return ret;
-  }
-
-  static STRUCT: string;
-
-  key: string | number;
-  val: string | number;
-  key_is_int: boolean;
-  val_is_int: boolean;
-
-  constructor(key?: string | number | boolean, val?: string | number | boolean) {
-    this.key = "" + key;
-    this.val = "" + val;
-    this.key_is_int = typeof key === "number" || typeof key === "boolean";
-    this.val_is_int = typeof val === "number" || typeof val === "boolean";
-  }
-
-  loadSTRUCT(reader: StructReader<this>): void {
-    reader(this);
-
-    if (this.val_is_int) {
-      this.val = Number(this.val);
-    }
-
-    if (this.key_is_int) {
-      this.key = Number(this.key);
-    }
-  }
-}
-
-EnumKeyPair.STRUCT = `
-EnumKeyPair {
-  key        : string;
-  val        : string;
-  key_is_int : bool;
-  val_is_int : bool;
-}
-`;
-nstructjs.register(EnumKeyPair);
+export { EnumKeyPair };
 
 /** What the scripts of the two classes below share. */
 const ITEMS_SCRIPT = `
-  data            : string             | ""+this.data;
-  data_is_int     : bool               | this._is_data_int();
-  _keys           : array(EnumKeyPair) | this._saveMap(this.enum.keys);
-  _values         : array(EnumKeyPair) | this._saveMap(this.enum.values);
-  _ui_value_names : array(EnumKeyPair) | this._saveMap(this.enum.uiNames);
-  _iconmap        : array(EnumKeyPair) | this._saveMap(this.enum.icons);
-  _iconmap2       : array(EnumKeyPair) | this._saveMap(this.enum.icons2);
-  _descriptions   : array(EnumKeyPair) | this._saveMap(this.enum.descriptions);
-  _given          : array(string)      | Array.from(this.enum.given);
+  data        : string | ""+this.data;
+  data_is_int : bool   | this._is_data_int();
 `;
 
 /** The options of a property with items, whose values have the type `VALUE`. */
@@ -243,36 +174,12 @@ abstract class ItemProperty<
   }
 
   // needed by the STRUCT scripts
-  _saveMap(map: Record<string, string | number>): EnumKeyPair[] {
-    return EnumKeyPair.saveMap(map);
-  }
-
   _is_data_int(): boolean {
     return typeof this.data === "number";
   }
 
   loadSTRUCT(reader: StructReader<this>): void {
     super.loadSTRUCT(reader);
-
-    const takeMap = <T extends string | number>(name: string) =>
-      EnumKeyPair.loadMap<string, T>(takeField(this, name) as EnumKeyPair[] | undefined);
-
-    const descriptions = takeMap<string>("_descriptions");
-    // a file saved before the marks were kept: a description the same as the name made from
-    // its key is taken as filled
-    const given =
-      (takeField(this, "_given") as string[] | undefined) ??
-      Object.keys(descriptions).filter((k) => descriptions[k] !== ToolPropertyBase.makeUIName(k));
-
-    this.enum.load({
-      descriptions,
-      given  : new Set(given),
-      keys   : takeMap<string>("_keys"),
-      values : takeMap<VALUE>("_values"),
-      uiNames: takeMap<string>("_ui_value_names"),
-      icons  : takeMap<number>("_iconmap"),
-      icons2 : takeMap<number>("_iconmap2"),
-    });
 
     if (takeField(this, "data_is_int")) {
       this.data = Number(this.data) as VALUE;

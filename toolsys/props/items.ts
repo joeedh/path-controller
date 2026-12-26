@@ -1,6 +1,9 @@
+import nstructjs from "../../util/struct";
+import type { StructReader } from "../../util/nstructjs";
 import * as util from "../../util/util";
 import { ToolPropertyBase, type UtilStringSet } from "./base";
 import { Category, FieldSet, type FieldsOf } from "./category";
+import { loadMaps } from "./key_pair";
 
 /**
  * Returns an enum definition without the reverse mapping that a numeric TypeScript enum carries.
@@ -50,6 +53,14 @@ export class EnumHints extends FieldSet {
     useIcons  : { type: "bool", default: false },
     checkboxes: { type: "bool", default: false },
   };
+  static STRUCT = nstructjs.inlineRegister(
+    this,
+    `
+toolprop.EnumHints {
+  useIcons   : bool;
+  checkboxes : bool;
+}`
+  );
 
   /** A strip of icon buttons. */
   declare useIcons: boolean;
@@ -70,9 +81,22 @@ export class Enum<VALUE extends string | number = string | number> extends Categ
     icons2      : { type: "object", default: {} },
   };
   static readonly hints = EnumHints;
+  static STRUCT = nstructjs.inlineRegister(
+    this,
+    `
+toolprop.Enum {
+  values       : array(EnumKeyPair) | this._saveMap(this.values);
+  uiNames      : array(EnumKeyPair) | this._saveMap(this.uiNames);
+  descriptions : array(EnumKeyPair) | this._saveMap(this.descriptions);
+  given        : array(string)      | Array.from(this.given);
+  icons        : array(EnumKeyPair) | this._saveMap(this.icons);
+  icons2       : array(EnumKeyPair) | this._saveMap(this.icons2);
+  ui           : toolprop.EnumHints;
+}`
+  );
 
   declare values: Record<string, VALUE>;
-  /** The key of each value. */
+  /** The key of each value. A file does not hold them. */
   declare keys: Record<string | number, string>;
   declare uiNames: Record<string, string>;
   declare descriptions: Record<string, string>;
@@ -114,6 +138,17 @@ export class Enum<VALUE extends string | number = string | number> extends Categ
     return this;
   }
 
+  /**
+   * Takes each description that differs from the name made from its key as given by the app, for a
+   * file that does not say which were.
+   */
+  guessGiven(): void {
+    const keys = Object.keys(this.descriptions);
+    this._values.given = new Set(
+      keys.filter((key) => this.descriptions[key] !== ToolPropertyBase.makeUIName(key))
+    );
+  }
+
   /** Whether the app gave `key` a description, rather than leaving the name made from the key. */
   hasDescription(key: string): boolean {
     return this.given.has(key);
@@ -140,6 +175,15 @@ export class Enum<VALUE extends string | number = string | number> extends Categ
     Object.assign(this.icons, options.icons);
     Object.assign(this.icons2, options.icons2);
     return this;
+  }
+
+  loadSTRUCT(reader: StructReader<this>): void {
+    super.loadSTRUCT((items) => {
+      reader(items);
+      loadMaps(items, ["values", "uiNames", "descriptions", "icons", "icons2"]);
+      items.given = new Set(items.given);
+      items.keys = Object.fromEntries(Object.entries(items.values).map(([key, v]) => [v, key]));
+    });
   }
 }
 
@@ -178,6 +222,17 @@ export class StringSet extends Category<UtilStringSet> {
     icons       : { type: "object", default: {} },
     icons2      : { type: "object", default: {} },
   };
+  static STRUCT = nstructjs.inlineRegister(
+    this,
+    `
+toolprop.StringSet {
+  values       : array(string)      | Object.keys(this.values);
+  uiNames      : array(EnumKeyPair) | this._saveMap(this.uiNames);
+  descriptions : array(EnumKeyPair) | this._saveMap(this.descriptions);
+  icons        : array(EnumKeyPair) | this._saveMap(this.icons);
+  icons2       : array(EnumKeyPair) | this._saveMap(this.icons2);
+}`
+  );
 
   /** The strings the set may hold, each under itself. */
   declare values: Record<string, string>;
@@ -209,5 +264,15 @@ export class StringSet extends Category<UtilStringSet> {
     Object.assign(this.icons, options.icons);
     Object.assign(this.icons2, options.icons2);
     return this;
+  }
+
+  loadSTRUCT(reader: StructReader<this>): void {
+    super.loadSTRUCT((items) => {
+      reader(items);
+      loadMaps(items, ["uiNames", "descriptions", "icons", "icons2"]);
+      if (Array.isArray(items.values)) {
+        items.values = Object.fromEntries((items.values as string[]).map((s) => [s, s]));
+      }
+    });
   }
 }

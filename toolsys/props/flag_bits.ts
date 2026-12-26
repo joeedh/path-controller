@@ -1,6 +1,6 @@
 /**
- * What each bit of a saved `flag` means. A file is the only place that holds these bits; in memory
- * they are the fields of `access` and of the `ui` of a category.
+ * What each bit of a property's `flag` means. Files from before version 3 and `toJSON` hold these
+ * bits. In memory, and in a file since, they are fields of `access` and of the `ui` of a category.
  */
 export const FLAG_BITS = {
   PRIVATE              : 2,

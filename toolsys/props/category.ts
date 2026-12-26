@@ -1,3 +1,7 @@
+import nstructjs from "../../util/struct";
+import type { StructReader } from "../../util/nstructjs";
+import { EnumKeyPair } from "./key_pair";
+
 /** How a field is read out of an attribute's text. */
 export type FieldType = "bool" | "int" | "float" | "string" | "object";
 
@@ -36,6 +40,8 @@ interface FieldSetClass<S extends FieldSet = FieldSet> {
 export interface CategoryClass<C extends Category<any> = Category<any>> extends FieldSetClass<C> {
   readonly key: string;
   readonly hints?: FieldSetClass;
+  /** The name of the class's struct, or of the nearest parent's that has one. */
+  readonly structName?: string;
 }
 
 function cloneValue<T>(value: T): T {
@@ -121,6 +127,10 @@ function layoutOf(cls: { prototype: object; fields: FieldTable; hints?: FieldSet
       get(this: Category) {
         return (this._ui ??= new hints());
       },
+      // for the reader of a file
+      set(this: Category, ui: FieldSet) {
+        this._ui = ui;
+      },
     });
   }
 
@@ -148,6 +158,8 @@ export abstract class FieldSet {
   declare _names: readonly string[];
   /** Made when it is first asked for, since few instances have a choice to hold. */
   declare _explicit: Set<string> | undefined;
+  /** The fields that a file had, in an instance that nstructjs loaded. */
+  declare _loaded: Set<string> | undefined;
 
   constructor() {
     const { names, defaults, objects } = layoutOf(new.target);
@@ -225,6 +237,34 @@ export abstract class FieldSet {
     target._explicit = this._explicit && new Set(this._explicit);
   }
 
+  /**
+   * Loads an instance that nstructjs made, whose fields a property then takes with `takeLoaded`.
+   * An override that makes a field out of something else in the file does so in the reader that
+   * it hands to `super`.
+   */
+  loadSTRUCT(reader: StructReader<this>): void {
+    reader(this);
+    // the reader assigned the fields, and that is not a choice
+    this._loaded = this._explicit;
+    this._explicit = undefined;
+  }
+
+  /** Takes the fields that the file of `saved` had, and keeps its own value for the others. */
+  takeLoaded(saved: FieldSet): void {
+    for (const name of this._names) {
+      const chosen = saved._explicit?.has(name) ?? false;
+      if (!chosen && !saved._loaded?.has(name)) {
+        continue;
+      }
+      this._values[name] = saved._values[name];
+      if (chosen) {
+        this.explicit.add(name);
+      } else {
+        this._explicit?.delete(name);
+      }
+    }
+  }
+
   copy(): this {
     const ret = new (this.constructor as FieldSetClass<this>)();
     this.copyTo(ret);
@@ -258,6 +298,8 @@ export abstract class Category<V = unknown> extends FieldSet {
   static readonly key: string = "";
   static readonly hints?: FieldSetClass;
 
+  static STRUCT = nstructjs.inlineRegister(this, `toolprop.Category {}`);
+
   /** Carries `V` for the typechecker. There is no such field. */
   declare readonly valueType: V;
 
@@ -278,5 +320,17 @@ export abstract class Category<V = unknown> extends FieldSet {
     if (this._ui || target._ui) {
       this.ui!.copyTo(target.ui!);
     }
+  }
+
+  takeLoaded(saved: Category<any>): void {
+    super.takeLoaded(saved);
+    if (saved._ui) {
+      this.ui?.takeLoaded(saved._ui);
+    }
+  }
+
+  // needed by the STRUCT scripts of categories that have maps
+  _saveMap(map: Record<string, string | number> | undefined): EnumKeyPair[] | undefined {
+    return map && EnumKeyPair.saveMap(map);
   }
 }

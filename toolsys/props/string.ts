@@ -1,20 +1,9 @@
-import type { JSONAny } from "../../controller";
 import nstructjs from "../../util/struct";
-import type { StructReader } from "../../util/nstructjs";
 import { ToolPropertyBase, type OptionsOf } from "./base";
 import { Access } from "./access";
-import { FLAG_BITS } from "./flag_bits";
-import { takeField } from "./saved_fields";
 import { Text } from "./text";
 
 const TEXT_CATEGORIES = [Access, Text] as const;
-
-/** What the scripts of the two classes below share. */
-const TEXT_SCRIPT = `
-  data                  : string;
-  multiLineIdleTimeout ?: int    | this.text.idleTimeout;
-  richTextFormat       ?: string | this.text.richTextFormat;
-`;
 
 /** What `StringProperty` and `ReportProperty` do alike with their value. */
 abstract class TextProperty<TYPE extends string> extends ToolPropertyBase<
@@ -52,50 +41,15 @@ abstract class TextProperty<TYPE extends string> extends ToolPropertyBase<
     this.data = val;
     super.setValue(val);
   }
-
-  loadSTRUCT(reader: StructReader<this>): void {
-    super.loadSTRUCT(reader);
-
-    this.text.load({
-      idleTimeout   : takeField(this, "multiLineIdleTimeout") as number | undefined,
-      richTextFormat: takeField(this, "richTextFormat") as string | undefined,
-    });
-  }
-
-  // getVersionSTRUCT is provided by ToolProperty
-  static migrateSTRUCT(
-    schemaVersion: number,
-    jsonOrProp: JSONAny,
-    migrate: nstructjs.StructMigrateFinisher
-  ): void {
-    if (schemaVersion < 2) {
-      if (jsonOrProp.multiLine) {
-        jsonOrProp.flag |= FLAG_BITS.MULTILINE_STRING;
-      }
-      delete jsonOrProp.multiLine;
-
-      // a property read from binary comes here after `loadSTRUCT`, and JSON comes before it
-      const loaded: unknown = jsonOrProp;
-      if (loaded instanceof TextProperty) {
-        loaded.text.load({ idleTimeout: undefined });
-      } else {
-        delete jsonOrProp.multiLineIdleTimeout;
-      }
-    }
-
-    // if we needed to exclude a field we could wrap migrate in a closure,
-    // e.g. () => migrate(['field'])
-    super.migrateSTRUCT(schemaVersion, jsonOrProp, migrate);
-  }
 }
 
 export class StringProperty extends TextProperty<"string"> {
   static readonly type = "string";
-  static STRUCT = nstructjs.inlineRegister(this, `StringProperty { ${TEXT_SCRIPT} }`);
+  static STRUCT = nstructjs.inlineRegister(this, `StringProperty { data : string; }`);
 }
 
 /** A string that the app shows and the user cannot edit. */
 export class ReportProperty extends TextProperty<"report"> {
   static readonly type = "report";
-  static STRUCT = nstructjs.inlineRegister(this, `ReportProperty { ${TEXT_SCRIPT} }`);
+  static STRUCT = nstructjs.inlineRegister(this, `ReportProperty { data : string; }`);
 }

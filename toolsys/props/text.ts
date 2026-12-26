@@ -1,3 +1,4 @@
+import nstructjs from "../../util/struct";
 import { Category, FieldSet, type FieldsOf } from "./category";
 
 /** Which kind of field a string is edited in. */
@@ -6,6 +7,14 @@ export class TextHints extends FieldSet {
     multiline: { type: "bool", default: false },
     richText : { type: "bool", default: false },
   };
+  static STRUCT = nstructjs.inlineRegister(
+    this,
+    `
+toolprop.TextHints {
+  multiline : bool;
+  richText  : bool;
+}`
+  );
 
   /** A text area. */
   declare multiline: boolean;
@@ -21,6 +30,15 @@ export class Text extends Category<string> {
     idleTimeout   : { type: "int", default: undefined },
   };
   static readonly hints = TextHints;
+  static STRUCT = nstructjs.inlineRegister(
+    this,
+    `
+toolprop.Text {
+  richTextFormat : optional(string);
+  idleTimeout    : optional(int);
+  ui             : toolprop.TextHints;
+}`
+  );
 
   /** The document format a rich text field edits the string as. `undefined` is the plain one. */
   declare richTextFormat: string | undefined;

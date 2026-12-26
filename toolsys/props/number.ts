@@ -75,12 +75,7 @@ export class IntProperty extends SingleNumber<"int", typeof INT_CATEGORIES> {
     this,
     `
 toolprop.IntProperty {
-  range            : array(float) | this.numeric.range;
-  expRate          : float | this.numeric.expRate;
-  step             : float | this.numeric.step;
-  slideSpeed       : float | this.numeric.slideSpeed;
-  sliderDisplayExp : float | this.numeric.sliderDisplayExp;
-  data             : int;
+  data : int;
 }`
   );
   static readonly type = "int";
@@ -104,14 +99,7 @@ export class FloatProperty extends SingleNumber<"float", typeof FLOAT_CATEGORIES
     this,
     `
 FloatProperty {
-  range            : array(float) | this.numeric.range;
-  expRate          : float | this.numeric.expRate;
-  step             : float | this.numeric.step;
-  slideSpeed       : float | this.numeric.slideSpeed;
-  sliderDisplayExp : float | this.numeric.sliderDisplayExp;
-  decimalPlaces    : int | this.numeric.decimalPlaces;
-  data             : float;
-  decimalPlacesSet : bool | this.numeric.explicit.has("decimalPlaces");
+  data : double;
 }`
   );
   static readonly type = "float";

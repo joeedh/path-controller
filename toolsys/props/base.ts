@@ -3,19 +3,22 @@ import { Access, ACCESS_MASK, packAccess, unpackAccess } from "./access";
 import type { Category, CategoryClass, CategoryOptions, ValueOf, WithMember } from "./category";
 import { FLAG_BITS } from "./flag_bits";
 import type { Numeric } from "./numeric";
+import { categoriesJSON, fillCategories, isSaved } from "./saved_categories";
 import {
   hintMask,
+  loadFlat,
   loadSubtype,
   packHints,
-  savedField,
-  takeSavedFields,
+  removeFlat,
+  savedSubtype,
   unpackHints,
 } from "./saved_fields";
+import { savedTypeId } from "./type_ids";
 import nstructjs from "../../util/struct";
 import type { StructReader } from "../../util/nstructjs";
 import type { JSONAny } from "../../controller";
 
-export const TOOLPROP_SCHEMA_VERSION = 2;
+export const TOOLPROP_SCHEMA_VERSION = 3;
 
 declare global {
   interface SymbolConstructor {
@@ -175,25 +178,15 @@ export class ToolPropertyBase<
     this,
     `
 ToolProperty {
-  apiname        : string | ""+this.apiname;
-  type           : int | this._savedField("type");
-  flag           : int;
-  subtype       ?: int | this._savedField("subtype");
-  icon           : int;
-  icon2          : int;
-  baseUnit       : string | this._savedField("baseUnit");
-  displayUnit    : string | this._savedField("displayUnit");
-  range          : array(float) | this._savedField("range");
-  uiRange        : array(float) | this._savedField("uiRange");
-  description    : string;
-  stepIsRelative : bool | this._savedField("stepIsRelative");
-  step           : float | this._savedField("step");
-  expRate        : float | this._savedField("expRate");
-  radix          : float | this._savedField("radix");
-  decimalPlaces  : int | this._savedField("decimalPlaces");
-  uiname         : string | this.uiname || this.apiname || "";
-  wasSet         : bool;
-  schemaVersion  : int;        
+  apiname       : string | ""+this.apiname;
+  uiname        : string | this.uiname || this.apiname || "";
+  description   : string;
+  icon          : int;
+  icon2         : int;
+  wasSet        : bool;
+  schemaVersion : int;
+  appFlags      : int;
+  categories    : array(abstract(toolprop.Category));
 }`
   );
 
@@ -205,6 +198,8 @@ ToolProperty {
   icon2: number;
   /** The bits of `flag` that no category holds, an app's own among them. */
   private _otherFlags = 0;
+  /** Set while a file loads, once it has given the property its categories. */
+  declare private _hasLoadedCategories?: boolean;
 
   schemaVersion = TOOLPROP_SCHEMA_VERSION;
 
@@ -262,8 +257,9 @@ ToolProperty {
   }
 
   /**
-   * `access` and the hints of the categories as one number, which is how a file holds them. An app
-   * can keep bits of its own here, from `1 << 22` up. Read `access` and `ui` for everything else.
+   * `access` and the hints of the categories as one number, which files from before version 3 hold.
+   * An app can keep bits of its own here, from `1 << 22` up. Read `access` and `ui` for everything
+   * else.
    */
   get flag(): number {
     return packAccess(this.access) | packHints(this) | this._otherFlags;
@@ -273,6 +269,36 @@ ToolProperty {
     unpackAccess(this.access, flag);
     unpackHints(this, flag);
     this._otherFlags = flag & ~(ACCESS_MASK | hintMask(this));
+  }
+
+  /** The bits of `flag` that no category holds, which is what a file has of it. */
+  get appFlags(): number {
+    return this._otherFlags;
+  }
+
+  set appFlags(flags: number) {
+    this._otherFlags = flags;
+  }
+
+  /**
+   * The categories that a file holds. Assigning takes the fields that a file had for each category
+   * of the class, found by its key. This is an accessor so that a class whose `loadSTRUCT` does not
+   * call the one here still loads them.
+   */
+  get categories(): Category[] {
+    return (this.constructor as typeof ToolPropertyBase).categories
+      .filter(isSaved)
+      .map(({ key }) => members(this)[key]!);
+  }
+
+  set categories(saved: Category[]) {
+    this._hasLoadedCategories = true;
+    for (const { key } of (this.constructor as typeof ToolPropertyBase).categories) {
+      const from = saved.find((c) => (c.constructor as unknown as CategoryClass).key === key);
+      if (from) {
+        members(this)[key]!.takeLoaded(from);
+      }
+    }
   }
 
   /**
@@ -480,8 +506,8 @@ ToolProperty {
   toJSON(): JSONAny {
     const numeric = members(this).numeric as Numeric | undefined;
     return {
-      type       : savedField(this, "type"),
-      subtype    : savedField(this, "subtype") || undefined,
+      type       : savedTypeId(this.type),
+      subtype    : savedSubtype(this),
       apiname    : this.apiname,
       uiname     : this.uiname,
       description: this.description,
@@ -490,7 +516,7 @@ ToolProperty {
       data       : this.data,
       range      : numeric?.range,
       uiRange    : numeric?.uiRange,
-      step       : savedField(this, "step"),
+      step       : numeric?.step ?? 0.05,
     };
   }
 
@@ -551,20 +577,25 @@ ToolProperty {
     return ret as this;
   }
 
-  // needed by the STRUCT script
-  _savedField(name: Parameters<typeof savedField>[1]): unknown {
-    return savedField(this, name);
-  }
-
   loadSTRUCT(reader: StructReader<this>): void {
-    // catch old files without a schemaVersion
-    // (this can bite on binary files).
-    this.schemaVersion = 0;
+    const cls = this.constructor as typeof ToolPropertyBase & nstructjs.StructableClass;
     reader(this);
 
-    // the file has a number for the type, and the class says what the type is
-    (this as { type: string }).type = (this.constructor as typeof ToolPropertyBase).type;
-    takeSavedFields(this);
+    // the shape says which layout the file has, since `schemaVersion` can be missing or wrong
+    if (typeof (this.type as unknown) === "number") {
+      const record = this as unknown as Record<string, unknown>;
+      loadFlat(this, record);
+      removeFlat(this, record);
+      // the file had a number for it
+      (this as { type: string }).type = cls.type;
+    } else if (!this._hasLoadedCategories) {
+      throw new Error(
+        `${cls.structName} was read from JSON that has no \`categories\`. JSON from before version 3 ` +
+          "goes through nstructjs.migrateJSON first, or is read with the struct scripts of its file."
+      );
+    }
+    delete this._hasLoadedCategories;
+    this.schemaVersion = TOOLPROP_SCHEMA_VERSION;
 
     // An unset name is written through ""+, so it arrives as the string "undefined". A widget
     // labelling itself from uiname would print that word.
@@ -585,8 +616,19 @@ ToolProperty {
     jsonOrProp: JSONAny,
     migrate: nstructjs.StructMigrateFinisher
   ) {
-    if (!jsonOrProp.schemaVersion) {
-      jsonOrProp.schemaVersion = schemaVersion;
+    // a property read from binary comes here after `loadSTRUCT`, which did all of this
+    if (!(jsonOrProp instanceof ToolPropertyBase)) {
+      const { newSTRUCT } = this as unknown as { newSTRUCT(reader: () => void): ToolPropertyBase };
+      const current = newSTRUCT.call(this, () => {});
+
+      if (jsonOrProp.categories) {
+        fillCategories(jsonOrProp.categories, current.categories);
+      } else {
+        loadFlat(current, jsonOrProp);
+        removeFlat(current, jsonOrProp);
+        jsonOrProp.appFlags = current.appFlags;
+        jsonOrProp.categories = categoriesJSON(current.categories);
+      }
     }
     migrate();
     jsonOrProp.schemaVersion = TOOLPROP_SCHEMA_VERSION;

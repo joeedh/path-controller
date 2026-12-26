@@ -11,7 +11,6 @@ import {
 } from "./base";
 import { Access } from "./access";
 import { StringSet, stringsOf, type StringSetDefinition } from "./items";
-import { takeField } from "./saved_fields";
 
 const STRING_SET_CATEGORIES = [Access, StringSet] as const;
 
@@ -25,8 +24,7 @@ export class StringSetProperty extends ToolPropertyBase<
     this,
     `
 toolprop.StringSetProperty {
-  value  : iter(string);
-  values : iterkeys(string) | this.stringSet.values;
+  value : iter(string);
 }`
   );
   static readonly type = "stringSet";
@@ -158,7 +156,6 @@ toolprop.StringSetProperty {
   loadSTRUCT(reader: StructReader<this>): void {
     super.loadSTRUCT(reader);
 
-    this.stringSet.define(takeField(this, "values") as string[]);
     this.value = new util.set(this.value as any) as UtilStringSet;
   }
 }

@@ -1,5 +1,8 @@
+import nstructjs from "../../util/struct";
+import type { StructReader } from "../../util/nstructjs";
 import { Category, type FieldsOf } from "./category";
 import { FLAG_BITS } from "./flag_bits";
+import { takeField } from "./saved_fields";
 
 /** What may be done with a property. Every property has it, under `access`. */
 export class Access extends Category {
@@ -13,6 +16,20 @@ export class Access extends Category {
     realtime     : { type: "bool", default: true },
     noDefault    : { type: "bool", default: false },
   };
+  // `optional` is a word of the script language
+  static STRUCT = nstructjs.inlineRegister(
+    this,
+    `
+toolprop.Access {
+  readOnly      : bool;
+  private       : bool;
+  isOptional    : bool | this.optional;
+  undo          : bool;
+  saveLastValue : bool;
+  realtime      : bool;
+  noDefault     : bool;
+}`
+  );
 
   /** Widgets show the value and do not change it. */
   declare readOnly: boolean;
@@ -28,6 +45,16 @@ export class Access extends Category {
   declare realtime: boolean;
   /** A tool never starts this input at a remembered value, whatever `saveLastValue` says. */
   declare noDefault: boolean;
+
+  loadSTRUCT(reader: StructReader<this>): void {
+    super.loadSTRUCT((access) => {
+      reader(access);
+      const optional = takeField(access, "isOptional");
+      if (optional !== undefined) {
+        access.optional = optional as boolean;
+      }
+    });
+  }
 }
 
 /** Which bit of a saved `flag` holds each field, and the value of the field when it is set. */

@@ -1,7 +1,7 @@
 import type { ToolProperty } from "./builtin";
 
 /**
- * The number that a file holds as the type of a property, by the name it had when the numbers were
+ * The number that `toJSON` has for the type of a property, by the name it had when the numbers were
  * the types. `DataPathSetOp` saves the names with its `destType` input, so they cannot change.
  */
 export const SAVED_TYPES = {

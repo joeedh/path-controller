@@ -1,5 +1,9 @@
+import nstructjs from "../../util/struct";
+import type { StructReader } from "../../util/nstructjs";
 import type { Quat, Vector2, Vector3, Vector4 } from "../../util/vectormath";
 import { Category, FieldSet, type FieldsOf } from "./category";
+import { loadMaps } from "./key_pair";
+import { takeField } from "./saved_fields";
 
 type VectorValue = Vector2 | Vector3 | Vector4 | Quat;
 type Range = [min: number, max: number];
@@ -10,6 +14,14 @@ export class NumericHints extends FieldSet {
     sliderStyle  : { type: "string", default: "auto" },
     uniformSlider: { type: "bool", default: false },
   };
+  static STRUCT = nstructjs.inlineRegister(
+    this,
+    `
+toolprop.NumericHints {
+  sliderStyle   : string;
+  uniformSlider : bool;
+}`
+  );
 
   /** `auto` leaves the choice to the container. */
   declare sliderStyle: "auto" | "simple" | "roller";
@@ -41,6 +53,22 @@ export class Numeric extends Category<number | VectorValue> {
     decimalPlaces   : { type: "int", default: 4, attrs: true },
   };
   static readonly hints = NumericHints;
+  static STRUCT = nstructjs.inlineRegister(
+    this,
+    `
+toolprop.Numeric {
+  range            : array(double);
+  uiRange          : optional(array(double));
+  step             : double;
+  stepIsRelative   : bool;
+  expRate          : double;
+  slideSpeed       : double;
+  sliderDisplayExp : double;
+  decimalPlaces    : int;
+  decimalPlacesSet : bool | this.explicit.has("decimalPlaces");
+  ui               : toolprop.NumericHints;
+}`
+  );
 
   /** A written value is clamped to it. `[0, 0]` is no range. */
   declare range: Range;
@@ -59,6 +87,13 @@ export class Numeric extends Category<number | VectorValue> {
   declare decimalPlaces: number;
 
   declare readonly ui: NumericHints;
+
+  loadSTRUCT(reader: StructReader<this>): void {
+    super.loadSTRUCT(reader);
+    if (takeField(this, "decimalPlacesSet")) {
+      this.explicit.add("decimalPlaces");
+    }
+  }
 }
 
 /** The value is a whole number. */
@@ -67,6 +102,13 @@ export class Integer extends Category<number> {
   static readonly fields: FieldsOf<Integer> = {
     radix: { type: "int", default: 10, attrs: true },
   };
+  static STRUCT = nstructjs.inlineRegister(
+    this,
+    `
+toolprop.Integer {
+  radix : int;
+}`
+  );
 
   declare radix: number;
 }
@@ -79,13 +121,28 @@ export class Vector extends Category<VectorValue> {
     descriptions: { type: "object", default: undefined },
     icons       : { type: "object", default: undefined },
   };
+  static STRUCT = nstructjs.inlineRegister(
+    this,
+    `
+toolprop.Vector {
+  descriptions : optional(array(EnumKeyPair)) | this._saveMap(this.descriptions);
+  icons        : optional(array(EnumKeyPair)) | this._saveMap(this.icons);
+}`
+  );
 
-  /** How many components there are. */
+  /** How many components there are. The class decides it, so a file does not hold it. */
   declare arity: number;
   /** By component. */
   declare descriptions: Record<number, string> | undefined;
-  /** By component. A saved file does not hold them. */
+  /** By component. */
   declare icons: Record<number, number> | undefined;
+
+  loadSTRUCT(reader: StructReader<this>): void {
+    super.loadSTRUCT((vector) => {
+      reader(vector);
+      loadMaps(vector, ["descriptions", "icons"]);
+    });
+  }
 }
 
 /** The value is a rotation. A property with this has `Vector` too. */
@@ -99,6 +156,13 @@ export class UnitHints extends FieldSet {
   static readonly fields: FieldsOf<UnitHints> = {
     editAsBaseUnit: { type: "bool", default: false },
   };
+  static STRUCT = nstructjs.inlineRegister(
+    this,
+    `
+toolprop.UnitHints {
+  editAsBaseUnit : bool;
+}`
+  );
 
   /** A text box shows the value in the base unit while it is edited. */
   declare editAsBaseUnit: boolean;
@@ -113,6 +177,16 @@ export class UnitSpec extends Category<number | VectorValue> {
     display  : { type: "string", default: undefined, attrs: (dom) => unitAttr(dom, "displayUnit") },
   };
   static readonly hints = UnitHints;
+  static STRUCT = nstructjs.inlineRegister(
+    this,
+    `
+toolprop.UnitSpec {
+  dimension : optional(string);
+  base      : optional(string);
+  display   : optional(string);
+  ui        : toolprop.UnitHints;
+}`
+  );
 
   /** What the value measures. `"color"` is a color, and `undefined` says nothing about it. */
   declare dimension: string | undefined;
