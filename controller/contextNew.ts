@@ -38,6 +38,15 @@ class ContextLocker {
     }
     const keys2 = new Set(getAllKeys(ctx));
 
+    // methods are not state, and assigning __proto__ gives the locked context its class
+    function usesSaveProperty(key: string) {
+      return (
+        typeof saveProperty === "function" &&
+        key !== "__proto__" &&
+        typeof (ctx as any)[key] !== "function"
+      );
+    }
+
     // use forEach to capture key at each iteration
     keys2.forEach((key) => {
       if (typeof key === "string" && (key.endsWith("_save") || key.endsWith("_load"))) {
@@ -45,6 +54,10 @@ class ContextLocker {
       }
       if (typeof key === "symbol") {
         props[key] = (ctx as any)[key];
+        return;
+      }
+      // a locked context that is locked again has hidden keys, which are made anew below
+      if (key.startsWith("$$") && key.slice(2) in ctx) {
         return;
       }
 
@@ -73,7 +86,7 @@ class ContextLocker {
         }
       }
 
-      if (hasSave || hasLoad) {
+      if (hasSave || hasLoad || usesSaveProperty(key)) {
         // create a hidden property with the saved prop
         Object.defineProperty(props, savedKey(key), {
           value       : saveProp(key, hasSave),
@@ -107,8 +120,8 @@ export function toLockedImpl(this: any) {
 export interface ILockableCtx {
   /** use toLockedImpl, e.g. toLocked = toLockedImpl */
   toLocked: () => CtxAny;
-  /** default property serializer */
+  /** Saves each property that has no `_save` or `_load` method of its own. Methods are not passed. */
   saveProperty?: PropertySaver;
-  /** default property deserializer */
+  /** Turns what `saveProperty` returned back into a value, on each read of the locked context. */
   loadProperty?: PropertyLoader;
 }
