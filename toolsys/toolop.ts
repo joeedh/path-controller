@@ -8,14 +8,14 @@
  and undo methods.  You can set default handlers (most commonly this is just
  saving/reloading the app state) with setDefaultUndoHandlers.
 
- ToolOps have inputs and outputs (which are ToolProperties) and can also
- be modal.
+ ToolOps have inputs and outputs (which are ToolProperties).  A tool that runs as a
+ gesture (a drag, for example) names a ToolHandler class as `modal` in its tooldef.
+ The handler receives the events and writes the tool's inputs.
 
  ## Rules
 
- Tools are never, EVER allowed to store direct pointers to the application state,
- with one exception: tools in modal mode may store such pointers, but they must
- delete them when existing modal mode by overriding modalEnd.
+ Tools are never, EVER allowed to store direct pointers to the application state.
+ A gesture keeps such pointers on its ToolHandler, and drops them as it ends.
 
  This is to prevent very evil and difficult to debug bugs in the undo stack
  and nasty memory leaks.
@@ -68,13 +68,11 @@
  */
 
 import nstructjs from "../util/struct";
-import * as events from "../util/events";
-import { keymap } from "../util/simple_events";
 import { ToolPropertyBase } from "./toolprop";
 import { ContextLike, ToolOpAny } from "../controller";
 import { StructableClass, StructReader } from "../util/nstructjs";
 import { defaultRegistry, defaultsFor } from "./toolregistry";
-import { activityOn, countCanRun, toolHoldsInput } from "./activity";
+import { activityOn, countCanRun } from "./activity";
 import type { ToolHandlerClass } from "./toolhandler";
 
 /** The default registry's class list, by identity — the array `register` pushes to. */
@@ -109,7 +107,7 @@ export type RunnableToolPhase = Exclude<ToolExecPhase, "modalStart" | "reexec" |
  * the run displaced.
  */
 export async function runToolPhases<CTX extends ContextLike>(
-  op: ToolOp<any, any, CTX, any>,
+  op: ToolOp<any, any, CTX>,
   ctx: CTX,
   phases: readonly RunnableToolPhase[],
   onError?: (error: unknown, phase: RunnableToolPhase) => void | Promise<void>
@@ -175,8 +173,6 @@ export class InheritFlag<Slots = Record<string, ToolPropertyBase>> {
     this.slots = slots;
   }
 }
-
-const modalstack: ToolOp[] = [];
 
 const defaultUndoHandlers: { undoPre: (ctx: unknown) => void; undo: (ctx: unknown) => void } = {
   undoPre(_ctx: unknown): void {
@@ -247,10 +243,10 @@ function refusalOf(result: CanRunResult): Refusal | undefined {
  * Whether the tool may run. A refusal object normalizes to false, so callers written against
  * the boolean contract cannot read one as permission.
  */
-export async function toolopCanRunAsync<CTX extends ContextLike, ModalCTX extends CTX = CTX>(
+export async function toolopCanRunAsync<CTX extends ContextLike>(
   ctx: CTX,
   cls: IToolOpConstructor,
-  toolop?: ToolOp<any, any, CTX, ModalCTX>
+  toolop?: ToolOp<any, any, CTX>
 ): Promise<boolean> {
   return (await toolopRefusal(ctx, cls, toolop)) === undefined;
 }
@@ -260,10 +256,10 @@ export async function toolopCanRunAsync<CTX extends ContextLike, ModalCTX extend
  * caller on a hot path — or one building UI that cannot await — is not forced through a
  * microtask; `await` works either way.
  */
-export function toolopRefusal<CTX extends ContextLike, ModalCTX extends CTX = CTX>(
+export function toolopRefusal<CTX extends ContextLike>(
   ctx: CTX,
   cls: IToolOpConstructor,
-  toolop?: ToolOp<any, any, CTX, ModalCTX>
+  toolop?: ToolOp<any, any, CTX>
 ): Refusal | undefined | Promise<Refusal | undefined> {
   const answer = cls.canRun(ctx, toolop);
   if (!(answer instanceof Promise)) {
@@ -305,7 +301,6 @@ export interface ToolDef<InputSlots = PropertySlots, OutputSlots = PropertySlots
   description?: string;
   /** The handler that receives the events of the gesture this op runs in. */
   modal?: ToolHandlerClass;
-  is_modal?: boolean;
   hotkey?: unknown;
   undoflag?: number;
   flag?: number;
@@ -320,7 +315,6 @@ export interface ResolvedToolDef {
   toolpath?: string;
   icon?: number;
   description?: string;
-  is_modal?: boolean;
   hotkey?: unknown;
   undoflag?: number;
   flag?: number;
@@ -338,15 +332,14 @@ export interface IToolOpConstructor {
   _getFinalToolDef(): ResolvedToolDef;
   _regWithNstructjs(cls: IToolOpConstructor, structName?: string): void;
   parseArgs(args: Record<string, unknown>): Record<string, unknown>;
-  canRun<CTX extends ContextLike, ModalCTX extends CTX = CTX>(
+  canRun<CTX extends ContextLike>(
     ctx: CTX,
-    toolop?: ToolOp<any, any, CTX, ModalCTX>
+    toolop?: ToolOp<any, any, CTX>
   ): CanRunResult | Promise<CanRunResult>;
   isRegistered(cls: IToolOpConstructor): boolean;
   register(cls: IToolOpConstructor): void;
   unregister(cls: IToolOpConstructor): void;
   searchBoxOk(ctx: unknown): Promise<boolean>;
-  onTick(): void;
   invoke(ctx: unknown, args: Record<string, unknown>): ToolOp;
   inherit<Slots>(slots: Slots): InheritFlag<Slots>;
   Equals(a: ToolOp | undefined | null, b: ToolOp | undefined | null): boolean;
@@ -364,10 +357,7 @@ export class ToolOp<
   InputSlots extends PropertySlots = {},
   OutputSlots extends PropertySlots = {},
   CTX extends ContextLike = ContextLike,
-  ModalCTX extends CTX = CTX,
->
-  extends events.EventHandler
-{
+> {
   /**
    Main ToolOp constructor.  It reads the inputs/outputs properties from
    this.constructor.tooldef() and copies them to build this.inputs and this.outputs.
@@ -386,29 +376,12 @@ export class ToolOp<
      tool.constructor.tooldef() call needs. */
   declare ["constructor"]: typeof ToolOp;
 
-  _pointerId: number | undefined;
-  /** The starting pointer's type, so a palm's touchcancel does not end a pen's modal. */
-  _pointerType?: string;
-  /** Pointers claimed already as the op starts, set by `ToolStack.handOver`. */
-  _extraPointerIds?: readonly number[];
-  _overdraw:
-    | (HTMLElement & {
-        start(screen: unknown): void;
-        end(): void;
-        line(v1: unknown, v2: unknown, style: unknown): unknown;
-      })
-    | undefined;
   __memsize: number | undefined;
   undoflag!: number;
   flag!: number;
-  _accept: ((ctx: unknown, wasCancelled: boolean) => void) | undefined;
-  _reject: ((reason?: unknown) => void) | undefined;
-  _promise: Promise<unknown> | undefined;
-  _on_cancel: ((tool: any) => void) | undefined;
   _was_redo!: boolean;
   inputs!: InputSlots;
   outputs!: OutputSlots;
-  drawlines!: unknown[];
   /* Copied onto the instance from tooldef() by the constructor below, along
      with everything else the definition carries.  Optional because tooldef()
      may leave any of them out, and `declare` so the emitted class does not
@@ -418,16 +391,9 @@ export class ToolOp<
   declare icon?: number;
   declare description?: string;
   declare hotkey?: unknown;
-  is_modal!: boolean;
-  modal_ctx?: ModalCTX;
-  modalRunning!: boolean;
   execCtx?: CTX;
 
   constructor() {
-    super();
-
-    this._pointerId = undefined;
-    this._overdraw = undefined;
     this.__memsize = undefined;
 
     const def = (this.constructor as unknown as IToolOpConstructor).tooldef();
@@ -439,9 +405,6 @@ export class ToolOp<
     if (def.flag !== undefined) {
       this.flag = def.flag;
     }
-
-    this._accept = this._reject = undefined;
-    this._promise = undefined;
 
     for (const k in def) {
       (this as any)[k] = def[k];
@@ -525,8 +488,6 @@ export class ToolOp<
         (this.outputs as any)[ok] = prop;
       }
     }
-
-    this.drawlines = [];
   }
 
   /**
@@ -540,7 +501,7 @@ export class ToolOp<
       toolpath : "logical_module.tool", //logical_module need not match up to a real module
       icon     : -1, //tool's icon, or -1 if there is none
       description : "tooltip",
-      is_modal : false, //tool is interactive and takes control of events
+      modal    : MyHandler, //optional, a ToolHandler class that takes the events of a gesture
       hotkey   : undefined,
       undoflag : 0, //see UndoFlags
       flag     : 0,
@@ -599,9 +560,9 @@ export class ToolOp<
     return result;
   }
 
-  static Equals<CTX extends ContextLike, ModalCTX extends CTX = CTX>(
-    a: ToolOp<any, any, CTX, ModalCTX> | undefined | null,
-    b: ToolOp<any, any, CTX, ModalCTX> | undefined | null
+  static Equals<CTX extends ContextLike>(
+    a: ToolOp<any, any, CTX> | undefined | null,
+    b: ToolOp<any, any, CTX> | undefined | null
   ): boolean {
     if (!a || !b) return false;
     if (a.constructor !== b.constructor) return false;
@@ -742,12 +703,6 @@ export class ToolOp<
     def.outputs = doutputs;
 
     return def;
-  }
-
-  static onTick(): void {
-    for (const toolop of modalstack) {
-      toolop.on_tick();
-    }
   }
 
   static async searchBoxOk<CTX extends ContextLike>(ctx: CTX): Promise<boolean> {
@@ -894,31 +849,6 @@ export class ToolOp<
     return path;
   }
 
-  on_tick(): void {}
-
-  /**default on_keydown implementation for modal tools,
-   no need to call super() to execute this if you don't want to*/
-  on_keydown(e: KeyboardEvent): void {
-    switch (e.keyCode) {
-      case keymap["Enter"]:
-      case keymap["Space"]:
-        this.modalEnd(false);
-        break;
-      case keymap["Escape"]:
-        this.modalEnd(true);
-        break;
-    }
-  }
-
-  /**
-   * Called when the browser cancels the pointer (or loses its capture) and the op has no
-   * `on_pointercancel`. Ends the modal with nothing committed. An op that previews without undo
-   * must put its preview back itself.
-   */
-  on_cancel(_e?: Event): void {
-    this.modalEnd(true);
-  }
-
   //called after undoPre
   calcUndoMem(_ctx: CTX): number {
     console.warn("ToolOp.prototype.calcUndoMem: implement me!");
@@ -987,136 +917,8 @@ export class ToolOp<
 
   execPost(_ctx: CTX): void | Promise<void> {}
 
-  /**for use in modal mode only*/
-  resetTempGeom(): void {
-    for (const dl of this.drawlines) {
-      (dl as { remove(): void }).remove();
-    }
-
-    this.drawlines.length = 0;
-  }
-
   error(msg: string): void {
     console.warn(msg);
-  }
-
-  getOverdraw(): HTMLElement & {
-    start(screen: unknown): void;
-    end(): void;
-    line(v1: unknown, v2: unknown, style: unknown): unknown;
-  } {
-    if (this._overdraw === undefined) {
-      this._overdraw = document.createElement("overdraw-x") as HTMLElement & {
-        start(screen: unknown): void;
-        end(): void;
-        line(v1: unknown, v2: unknown, style: unknown): unknown;
-      };
-      this._overdraw.start(this.modal_ctx!.screen);
-    }
-
-    return this._overdraw;
-  }
-
-  /**for use in modal mode only*/
-  makeTempLine(v1: unknown, v2: unknown, style: unknown): unknown {
-    const line = this.getOverdraw().line(v1, v2, style);
-    this.drawlines.push(line);
-    return line;
-  }
-
-  pushModal(_node: unknown): void {
-    throw new Error("cannot call this; use modalStart");
-  }
-
-  popModal(): void {
-    throw new Error("cannot call this; use modalEnd");
-  }
-
-  /**returns promise to be executed on modalEnd*/
-  modalStart(ctx: ModalCTX): Promise<unknown> {
-    if (this.modalRunning) {
-      console.warn("Warning, tool is already in modal mode consuming events");
-      return this._promise!;
-    }
-
-    this.modal_ctx = ctx as ModalCTX;
-    this.modalRunning = true;
-
-    this._promise = new Promise((accept, reject) => {
-      this._accept = accept as (ctx: unknown, wasCancelled: boolean) => void;
-      this._reject = reject;
-
-      modalstack.push(this as unknown as ToolOp);
-
-      if (this._pointerId !== undefined) {
-        super.pushPointerModal(
-          ctx.screen!,
-          this._pointerId,
-          this._pointerType,
-          this._extraPointerIds
-        );
-      } else {
-        super.pushModal(ctx.screen!);
-      }
-    });
-
-    if (activityOn) {
-      toolHoldsInput(this, true);
-    }
-    return this._promise;
-  }
-
-  /*eek, I've not been using this.
-    guess it's a non-enforced contract, I've been naming
-    cancel methods 'cancel' all this time.
-
-    XXX fix
-  */
-  toolCancel(): void {}
-
-  modalEnd(was_cancelled?: boolean): void {
-    if (this._modalstate) {
-      modalstack.pop();
-    }
-
-    if (this._overdraw !== undefined) {
-      this._overdraw.end();
-      this._overdraw = undefined;
-    }
-
-    if (was_cancelled && this._on_cancel !== undefined) {
-      if (this._accept) {
-        this._accept(this.modal_ctx, true);
-      }
-
-      // note: we deliberately do not wait for this._on_cancel,
-      // in the belief that tools should always pop off the modal
-      // stack even if callbacks like this error
-      this._on_cancel(this);
-      this._on_cancel = undefined;
-    }
-
-    this.resetTempGeom();
-
-    const ctx = this.modal_ctx;
-
-    this.modal_ctx = undefined;
-    this.modalRunning = false;
-    this.is_modal = false;
-
-    super.popModal();
-    if (activityOn) {
-      toolHoldsInput(this, false);
-    }
-
-    this._promise = undefined;
-
-    if (this._accept) {
-      this._accept(ctx, false); //Context, was_cancelled
-      this._accept = this._reject = undefined;
-    }
-
-    this.saveDefaultInputs();
   }
 
   loadSTRUCT(reader: StructReader<this>): void {

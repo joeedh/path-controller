@@ -132,12 +132,7 @@ function firstRefusal(results: CanRunResult[]): CanRunResult {
   return results.find((result) => result !== true) ?? true;
 }
 
-export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> extends ToolOp<
-  any,
-  any,
-  CTX,
-  ModalCTX
-> {
+export class ToolMacro<CTX extends ContextLike> extends ToolOp<any, any, CTX> {
   static override STRUCT: string;
   // Flag indicating this class is a ToolMacro
   // used to break a cyclical dependency between ToolMacro and ToolOp
@@ -441,12 +436,6 @@ export class ToolMacro<CTX extends ContextLike, ModalCTX extends CTX = CTX> exte
   }
 
   add(tool: ToolOpAny): this {
-    if (tool.is_modal) {
-      throw new Error(
-        `${tool.constructor.name} sets is_modal; a macro runs the gesture of a tool with a handler`
-      );
-    }
-
     const toolInputs = tool.inputs as any;
     const selfInputs = this.inputs as any;
 

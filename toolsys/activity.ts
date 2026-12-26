@@ -311,7 +311,7 @@ export function toolBegin(
     call,
     toolpath,
     command: op ? (spellings.get(op) ?? command) : undefined,
-    modal  : !!op && !headless && (!!op.is_modal || op.handlerClass() !== undefined),
+    modal  : !!op && !headless && op.handlerClass() !== undefined,
     route  : outer ? outer.start.route : (route ?? CODE),
   };
   if (op) {
@@ -329,14 +329,14 @@ export function toolStage(id: number, stage: ToolStage, op?: ToolOpAny): void {
     entry.stage = stage;
     if (op && entry.start.toolpath === undefined) {
       opIds.set(op, id);
-      entry.start = { ...entry.start, toolpath: toolpathOf(op), modal: !!op.is_modal };
+      entry.start = { ...entry.start, toolpath: toolpathOf(op) };
     }
   }
 }
 
 /**
- * Marks the open tool `op` as holding the input, from its `modalStart` taking the event capture
- * to its `modalEnd`. Called only while tracking is on.
+ * Marks the open tool `op` as holding the input, from its handler taking the event capture to its
+ * giving it back. Called only while tracking is on.
  */
 export function toolHoldsInput(op: object, holds: boolean): void {
   const id = opIds.get(op);

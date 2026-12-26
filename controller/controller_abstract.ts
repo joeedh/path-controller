@@ -31,7 +31,7 @@ const vectorOf = (prop: unknown) =>
   prop instanceof ToolPropertyBase && prop.has(Vector) ? prop.vector : undefined;
 const isVector = (prop: unknown) => vectorOf(prop) !== undefined;
 
-export type ToolOpAny = ToolOp<any, any, any, any> | ToolOp;
+export type ToolOpAny = ToolOp<any, any, any> | ToolOp;
 
 /** A refused tool is an expected outcome of an unexpected route, so it reports as a sentence. */
 function reportToolError(error: unknown, ctx?: unknown): void {

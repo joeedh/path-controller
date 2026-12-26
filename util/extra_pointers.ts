@@ -1,7 +1,7 @@
 // Pointers other than its own that a pointer-mode modal hears. Internal to simple_events and the
 // toolstack's hand-over
 
-/** A pointer handed from one modal op to the next, with its last position in client pixels. */
+/** A pointer handed from one gesture to the next, with its last position in client pixels. */
 export interface HandedPointer {
   pointerId: number;
   pointerType: string;
@@ -10,7 +10,7 @@ export interface HandedPointer {
 }
 
 /**
- * The optional handlers a pointer-mode handler set (a modal ToolOp, say) gives to hear pointers
+ * The optional handlers a pointer-mode handler set (a ToolHandler, for example) gives to hear pointers
  * other than its own. `on_extrapointerdown` returns true to claim the pointer; a claimed
  * pointer's cancel reaches `on_extrapointerup` with the `pointercancel` event.
  */

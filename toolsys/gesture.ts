@@ -1,7 +1,7 @@
 // Runs a gesture for the toolstack, from its handler's start to its last ending step. Internal to
 // toolsys, and not re-exported by index.ts
 import type { ContextLike, ToolOpAny } from "../controller/controller_abstract";
-import { ToolHandler, type AnyToolHandler, type GestureStart } from "./toolhandler";
+import type { AnyToolHandler, GestureStart } from "./toolhandler";
 import { UndoFlags, type ToolExecPhase } from "./toolop";
 import { activityOn, toolBegin, toolEnd, toolHoldsInput, toolStage, toolThrew } from "./activity";
 
@@ -459,15 +459,6 @@ export class Gesture implements NonNullable<AnyToolHandler["_link"]> {
 
   private _settle() {
     this.handler._settled(this._failure);
-  }
-}
-
-/** Ends a gesture as cancelled, whether a handler or an op with `is_modal` runs it. */
-export function cancelGesture(from: ToolOpAny | AnyToolHandler) {
-  if (from instanceof ToolHandler) {
-    from.end(true);
-  } else {
-    from.modalEnd(true);
   }
 }
 

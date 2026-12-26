@@ -680,7 +680,6 @@ interface ToolDefResult {
   icon: number;
   toolpath: string;
   description: string | undefined;
-  is_modal: boolean;
   inputs: Record<string, ToolPropertyBase>;
   outputs: Record<string, ToolPropertyBase>;
 }
@@ -694,7 +693,6 @@ export class ToolOpIface {
       icon       : -1,
       toolpath   : "logical_module.tool", //logical_module need not match up to real module name
       description: undefined,
-      is_modal   : false,
       inputs     : {}, //tool properties
       outputs    : {}, //tool properties
     };
