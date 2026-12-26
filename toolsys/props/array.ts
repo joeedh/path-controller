@@ -1,4 +1,5 @@
 import nstructjs from "../../util/struct";
+import type { StructReader } from "../../util/nstructjs";
 import { ToolPropertyBase, type OptionsOf } from "./base";
 import { Access } from "./access";
 import { Buffer } from "./elements";
@@ -147,6 +148,13 @@ export class ArrayBufferProperty extends ToolPropertyBase<
     super.copyTo(b);
     // how do you copy arraybuffers properly?
     b.data = new Uint8Array(Array.from(new Uint8Array(this.data))).buffer;
+  }
+
+  loadSTRUCT(reader: StructReader<this>): void {
+    super.loadSTRUCT(reader);
+    // the script's `arraybuffer(byte)` reads as a Uint8Array over a buffer of its own
+    const data = this.data as ArrayBuffer | Uint8Array<ArrayBuffer>;
+    this.data = ArrayBuffer.isView(data) ? data.buffer : data;
   }
 
   calcMemSize(): number {
