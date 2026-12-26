@@ -16,6 +16,7 @@ import { ContextLike, ToolOpAny } from "../controller/controller_abstract";
 import { noteFollowedInputMoved } from "../controller/notify_gen";
 import type { ModalState } from "../util/simple_events";
 import { Gesture, handlerFor, type GestureStack, type ToolStartOptions } from "./gesture";
+export type { ToolStartOptions } from "./gesture";
 import type { AnyToolHandler } from "./toolhandler";
 import { ToolMacro } from "./toolmacro";
 import {
