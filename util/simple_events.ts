@@ -1166,27 +1166,15 @@ export class HotKey {
     }
   }
 
+  /** The text a menu or a tooltip shows for the chord, such as "Ctrl+Shift+N". */
   buildString(): string {
-    let s = "";
+    const parts = this.mods.map((mod) => {
+      const k = mod.toLowerCase();
+      return k[0].toUpperCase() + k.slice(1);
+    });
+    parts.push(String(reverse_keymap[this.key]));
 
-    for (let i = 0; i < this.mods.length; i++) {
-      if (i > 0) {
-        s += " + ";
-      }
-
-      let k = this.mods[i].toLowerCase();
-      k = k[0].toUpperCase() + k.slice(1, k.length).toLowerCase();
-
-      s += k;
-    }
-
-    if (this.mods.length > 0) {
-      s += "+";
-    }
-
-    s += reverse_keymap[this.key];
-
-    return s.trim();
+    return parts.join("+").trim();
   }
 }
 
