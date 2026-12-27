@@ -3349,6 +3349,8 @@ export class Matrix4 {
 
   loadSTRUCT(reader: StructReader<this>) {
     reader(this);
+    // a file saved before isPersp was a bool has it as 0 or 1
+    this.isPersp = !!this.isPersp;
 
     const saved = this as any;
     this.load(saved.mat);

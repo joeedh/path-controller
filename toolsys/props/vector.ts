@@ -165,6 +165,12 @@ toolprop.QuatProperty {
     this.data = new Quat(this.data);
   }
 
+  loadJSON(obj: Record<string, unknown>): this {
+    super.loadJSON(obj);
+    loadNumberJSON(this, obj);
+    return this;
+  }
+
   /** Leaves out a range that limits nothing, as it always has. */
   toJSON(): JSONAny {
     const json = super.toJSON();
