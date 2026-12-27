@@ -542,6 +542,13 @@ export class ToolMacro<CTX extends ContextLike> extends ToolOp<any, any, CTX> {
     return tot;
   }
 
+  /** Passed on to the members that ran, since the undo data is theirs. */
+  override onUndoDestroy(): void {
+    for (const tool of this.ranTools) {
+      tool.onUndoDestroy();
+    }
+  }
+
   override undoPre(): void {
     return; //undoPre is handled in exec() or by MacroHandler
   }
