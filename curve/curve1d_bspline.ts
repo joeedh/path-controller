@@ -976,6 +976,9 @@ curve1d.BSplineCurve {
     if (t > b[0]) return b[1];
 
     if (this.points.length === 2) {
+      // both points at one x: a step, with no range to divide by
+      if (a[0] === b[0]) return b[1];
+
       t = (t - a[0]) / (b[0] - a[0]);
       return a[1] + (b[1] - a[1]) * t;
     }
