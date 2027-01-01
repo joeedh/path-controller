@@ -12,7 +12,7 @@
     "sourceMap"       : true,
     "noEmit"          : true,
     "skipLibCheck"    : true,
-    "lib"             : ["ES2022", "DOM", "DOM.Iterable"],
+    "lib"             : ["esnext", "esnext.disposable", "DOM", "DOM.Iterable"],
     "types"           : []
   },
   "include"        : ["./**/*.ts", "./**/*.js"],

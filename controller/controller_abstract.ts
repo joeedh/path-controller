@@ -24,7 +24,6 @@ import { fireEnclosingChange } from "./property_structs";
 import { reportRefusal } from "../toolsys/refusal";
 import { activityOn, noteToolSpelling } from "../toolsys/activity";
 import type { DataAPI, DataStruct } from "./controller";
-import type { Screen } from "../../screen/FrameManager";
 
 /** The `Vector` of a property whose value has numbered components. A `DataList` has no categories. */
 const vectorOf = (prop: unknown) =>
@@ -77,12 +76,15 @@ export interface IToolStack {
   replay(cb?: (ctx: unknown) => unknown, onStep?: () => unknown): Promise<unknown>;
 }
 
+/**
+ * What a tool and the data API need of an app's context. A UI library merges what it adds into this
+ * interface, as path.ux does with `screen`.
+ */
 export interface ContextLike<AppState = any, TS extends IToolStack = IToolStack> {
   state: AppState;
   api: DataAPI<this>;
   toolstack: TS;
   toLocked?(): this;
-  screen: Screen<this>;
 }
 
 /**

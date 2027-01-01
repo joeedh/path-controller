@@ -153,7 +153,7 @@ export class ToolHandler<
     this._begin(ctx);
     this.extraPointerIds = rest.map((p) => p.pointerId);
 
-    const elem = how.elem ?? ctx.screen;
+    const elem = how.elem ?? (ctx as unknown as { screen: Element }).screen;
     if (own !== undefined) {
       this.ownPointer = { id: own.pointerId, type: own.pointerType };
       this.pushPointerModal(elem, own.pointerId, own.pointerType, this.extraPointerIds);

@@ -1,4 +1,4 @@
-export { isNumber } from "../../core/units";
+export { isNumber } from "../units/units";
 
 export type {
   EnumDef,
