@@ -1,6 +1,7 @@
 "use strict";
 
 import * as simple_events from "./simple_events";
+import type { ModalHandlers } from "./modal_events";
 
 export { keymap, reverse_keymap, keymap_latin_1 } from "./simple_events";
 
@@ -134,7 +135,7 @@ export function isModalHead(owner: unknown): boolean {
 }
 
 export class EventHandler {
-  _modalstate: unknown;
+  _modalstate: simple_events.ModalState | undefined;
 
   constructor() {
     this._modalstate = undefined;
@@ -152,7 +153,7 @@ export class EventHandler {
     }
 
     this._modalstate = simple_events.pushPointerModal(
-      this as unknown as Record<string, unknown>,
+      this as ModalHandlers,
       dom as unknown as Element,
       pointerId,
       true,
@@ -167,15 +168,12 @@ export class EventHandler {
       return;
     }
 
-    this._modalstate = simple_events.pushModalLight(this as unknown as Record<string, unknown>);
+    this._modalstate = simple_events.pushModalLight(this as ModalHandlers);
   }
 
   popModal(): void {
     if (this._modalstate !== undefined) {
-      const modalstate = this._modalstate;
-      simple_events.popModalLight(
-        modalstate as unknown as Parameters<typeof simple_events.popModalLight>[0]
-      );
+      simple_events.popModalLight(this._modalstate);
       this._modalstate = undefined;
     }
   }
