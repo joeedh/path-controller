@@ -14,6 +14,7 @@ export function insideJest() {
 const f64tmp = new Float64Array(1);
 const u16tmp = new Uint16Array(f64tmp.buffer);
 
+/** @deprecated Nothing in path.ux uses it. */
 export function isDenormal(f: number): boolean {
   f64tmp[0] = f;
 
@@ -55,6 +56,7 @@ const colormap: Record<string, number> = {
   peach   : 210,
 };
 
+/** @deprecated Nothing in path.ux uses it. */
 export const termColorMap: Record<string | number, string | number> = {};
 for (const k in colormap) {
   termColorMap[k] = colormap[k];
@@ -84,6 +86,7 @@ export function termColor(s: string | symbol, c: string | number, d: number = 0)
   return "\u001b[" + code + "m" + str + "\u001b[39m";
 }
 
+/** @deprecated Nothing in path.ux uses it. */
 export function termPrint(...args: unknown[]): string {
   //let console = window.console;
 
@@ -231,8 +234,10 @@ export class MovingAvg extends Array<number> {
   }
 }
 
+/** @deprecated Nothing in path.ux uses it. */
 export const timers: Record<string, number> = {};
 
+/** @deprecated Nothing in path.ux uses it. */
 export function pollTimer(id: string, interval: number): boolean {
   if (!(id in timers)) {
     timers[id] = time_ms();
@@ -532,8 +537,10 @@ export function list<T>(iterable: Iterable<T>): T[] {
   return ret;
 }
 
-/** Count items in list; if searchItem is not undefined then a count
- *  of the number of times searchItem occurs will be returned.*/
+/**
+ * Counts the items of an iterable, or only those equal to `searchItem` where one is given.
+ * @deprecated Nothing in path.ux uses it.
+ */
 export function count<T>(iterable: Iterable<T>, searchItem?: T): number {
   let count = 0;
 
@@ -606,6 +613,7 @@ export function getAllKeys(obj: object): Set<string | symbol> {
 
 //globalThis._getAllKeys = getAllKeys;
 
+/** @deprecated Nothing in path.ux uses it. */
 export function btoa(buf: ArrayBuffer | Uint8Array | string | string): string {
   if (buf instanceof ArrayBuffer) {
     buf = new Uint8Array(buf);
@@ -623,6 +631,7 @@ export function btoa(buf: ArrayBuffer | Uint8Array | string | string): string {
   return btoa(ret);
 }
 
+/** @deprecated Nothing in path.ux uses it. */
 export function formatNumberUI(
   val: number | undefined | null,
   isInt: boolean = false,
@@ -645,6 +654,7 @@ export function formatNumberUI(
 
 //window.formatNumberUI = formatNumberUI;
 
+/** @deprecated Nothing in path.ux uses it. */
 export function atob(buf: string): Uint8Array {
   const data = window.atob(buf);
   const ret: number[] = [];
@@ -661,6 +671,7 @@ export function time_ms(): number {
   else return new Date().getMilliseconds();
 }
 
+/** @deprecated Nothing in path.ux uses it. */
 export function color2css(c: ArrayLike<number>): string {
   let ret = c.length === 3 ? "rgb(" : "rgba(";
 
@@ -676,6 +687,7 @@ export function color2css(c: ArrayLike<number>): string {
   return ret;
 }
 
+/** @deprecated Nothing in path.ux uses it. */
 export function merge<A extends object, B extends object>(obja: A, objb: B): A & B {
   return Object.assign({}, obja, objb);
 }
@@ -1055,6 +1067,7 @@ export class set<T extends KeystrObject> {
   }
 }
 
+/** @deprecated Nothing in path.ux uses it. */
 export class HashIter {
   hash: hashtable;
   i: number;
@@ -1086,6 +1099,7 @@ export class HashIter {
 
 const _hash_null: object = {};
 
+/** @deprecated Nothing in path.ux uses it. */
 export class hashtable {
   _items: unknown[];
   _keys: Record<string, number>;
@@ -1313,6 +1327,7 @@ export function print_stack(err?: unknown): void {
 (globalThis as Record<string, unknown>).get_callstack = get_callstack;
 (globalThis as Record<string, unknown>).print_stack = print_stack;
 
+/** @deprecated Nothing in path.ux uses it. */
 export function fetch_file(path: string): Promise<string> {
   const url = location.origin + "/" + path;
 
@@ -1463,6 +1478,7 @@ const FKEY = 1;
 const FVAL = 2;
 const FTOT = 3;
 
+/** @deprecated Nothing in path.ux uses it. */
 export class FastHash extends Array<unknown> {
   cursize: number;
   size: number;
@@ -1571,6 +1587,7 @@ export class FastHash extends Array<unknown> {
   }
 }
 
+/** @deprecated Nothing in path.ux uses it. */
 export function test_fasthash(): FastHash {
   const h = new FastHash();
   console.log("bleh hash:", strhash("bleh"));
@@ -1584,6 +1601,7 @@ export function test_fasthash(): FastHash {
   return h;
 }
 
+/** @deprecated Nothing in path.ux uses it. */
 export class ImageReader {
   load_image(): Promise<ImageData> {
     const input = document.createElement("input");
@@ -1714,6 +1732,7 @@ const digestcache: cachering<HashDigest> = cachering.fromConstructor(HashDigest,
 
 const NullItem: object = {};
 
+/** @deprecated Nothing in path.ux uses it. */
 export class MapIter<K extends KeystrObject, V> implements Iterator<[K, V]> {
   ret: IteratorResult<[K, V]>;
   value: [K, V];
@@ -1783,6 +1802,7 @@ export class MapIter<K extends KeystrObject, V> implements Iterator<[K, V]> {
   }
 }
 
+/** @deprecated Nothing in path.ux uses it. */
 export class map<K extends KeystrObject, V> {
   _items: Record<string, number>;
   _list: unknown[];
@@ -1932,6 +1952,7 @@ function validateId(id: number): boolean {
 
 const UndefinedTag: object = {};
 
+/** @deprecated Nothing in path.ux uses it. */
 export class IDMap<T> extends Array<T | object | undefined> {
   _keys: Set<number>;
   size: number;
@@ -2077,6 +2098,7 @@ function heaplog(..._args: unknown[]): void {
   //window.console.log(..._args);
 }
 
+/** @deprecated Nothing in path.ux uses it. */
 export class MinHeapQueue<T> {
   heap: (number | T | undefined)[];
   freelist: number[];
@@ -2280,6 +2302,7 @@ export class MinHeapQueue<T> {
   return results;
 };
 
+/** @deprecated Nothing in path.ux uses it. */
 export class Queue<T> {
   initialSize: number;
   queue: (T | undefined)[];
@@ -2390,6 +2413,7 @@ export class Queue<T> {
   }
 };
 
+/** @deprecated Nothing in path.ux uses it. */
 export class ArrayPool {
   pools: Map<number, cachering<unknown[]>>;
   map: (cachering<unknown[]> | undefined)[];
@@ -2448,7 +2472,10 @@ export class ArrayPool {
   }
 }
 
-/** jsFiddle-friendly */
+/**
+ * Logs to a div, for use in jsFiddle.
+ * @deprecated Nothing in path.ux uses it.
+ */
 export class DivLogger {
   elemId: string;
   elem: HTMLElement | undefined;
@@ -2748,10 +2775,12 @@ import lzstring from "../extern/lz-string/lz-string";
 import { StructReader } from "./nstructjs";
 import type { Vector2, Vector3, Vector4 } from "./vectormath";
 
+/** @deprecated Nothing in path.ux uses it. */
 export function compress(data: string): Uint8Array {
   return lzstring.compressToUint8Array(data);
 }
 
+/** @deprecated Nothing in path.ux uses it. */
 export function decompress(data: DataView | ArrayBuffer | Uint8Array): string {
   if (data instanceof DataView) {
     data = new Uint8Array(data.buffer as ArrayBuffer);
@@ -2764,8 +2793,9 @@ export function decompress(data: DataView | ArrayBuffer | Uint8Array): string {
   return lzstring.decompressFromUint8Array(data as Uint8Array) ?? "";
 }
 
-/* Returns 'undefined' as type type.  Breaks the typescript
-   type system, is meant only for object pool systems.
+/**
+ * Returns `undefined` typed as `T`, for object pools only.
+ * @deprecated Nothing in path.ux uses it.
  */
 export function undefinedForGC<T>(): T {
   return undefined as unknown as T;
